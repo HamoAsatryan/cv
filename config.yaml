@@ -1,0 +1,32 @@
+# Central configuration for the CV-MVP pipelines.
+# Edit values here instead of touching the Python code.
+
+model:
+  path: yolov8s.pt          # local file or an ultralytics model name (auto-download)
+  conf_threshold: 0.35
+  iou_threshold: 0.5
+
+tracker: tracker.yaml       # used by BOTH entrance and indoor pipelines
+
+# Tracks not seen for this many seconds are finalized and dropped (bounds memory).
+track_timeout_sec: 5.0
+
+entrance:
+  video: videos/entrance.mp4
+  output: output/entrance_annotated.mp4
+  events: output/entrance_events.json
+  line_start: [246, 176]
+  line_end: [428, 1001]
+  entry_direction: right     # right | left | down | up
+  cooldown_sec: 5.0          # min seconds before the same id can trigger again
+
+indoor:
+  video: videos/indoor.mp4
+  output: output/indoor_annotated.mp4
+  results: output/indoor_results.json
+  cashier_min_seconds: 5     # consecutive seconds in zone to count as "bought"
+  cashier_zone:
+    - [512, 424]
+    - [756, 401]
+    - [789, 659]
+    - [537, 693]

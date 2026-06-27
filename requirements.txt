@@ -5,3 +5,4 @@ scipy==1.13.0
 supervision==0.21.0
 torch==2.3.0
 torchvision==0.18.0
+pyyaml==6.0.1
