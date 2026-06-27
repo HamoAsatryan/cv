@@ -1,0 +1,20 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+env/
+
+# Model weights (downloaded by ultralytics on first run)
+*.pt
+
+# Data & generated artifacts
+videos/
+output/
+
+# IDE / OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

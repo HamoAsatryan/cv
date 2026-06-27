@@ -1,80 +1,100 @@
 """
 run_mvp.py
 ----------
-Главный скрипт — запускает обработку обоих видео и выводит итоговый отчёт.
+Main entry point — runs the entrance and/or indoor pipelines and prints a report.
 
-Запуск:
+Examples:
   python run_mvp.py
+  python run_mvp.py --stage entrance
+  python run_mvp.py --config config.yaml --log-level DEBUG
 """
 
+from __future__ import annotations
+
+import argparse
+import logging
 import os
-import json
+
+from config import Config, load_config
 from process_entrance import process_entrance
 from process_indoor import process_indoor
+from utils import get_logger
 
 
-def ensure_dirs():
-    os.makedirs("output", exist_ok=True)
+def ensure_dirs(cfg: Config) -> None:
+    for path in (cfg.entrance.output, cfg.entrance.events,
+                 cfg.indoor.output, cfg.indoor.results):
+        os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
     os.makedirs("videos", exist_ok=True)
 
 
-def print_report(entrance_events, indoor_results):
+def print_report(cfg: Config, entrance_events, indoor_results) -> None:
     print("\n" + "=" * 50)
     print("         📊 ИТОГОВЫЙ ОТЧЁТ MVP")
     print("=" * 50)
 
-    entries = [e for e in entrance_events if e["event"] == "entry"]
-    exits   = [e for e in entrance_events if e["event"] == "exit"]
+    if entrance_events is not None:
+        entries = [e for e in entrance_events if e["event"] == "entry"]
+        exits = [e for e in entrance_events if e["event"] == "exit"]
+        print("\n🚪 КАМЕРА ВХОДА")
+        print(f"   Вошли в магазин:  {len(entries)} чел.")
+        print(f"   Вышли из магазина: {len(exits)} чел.")
 
-    print(f"\n🚪 КАМЕРА ВХОДА")
-    print(f"   Вошли в магазин:  {len(entries)} чел.")
-    print(f"   Вышли из магазина: {len(exits)} чел.")
+    if indoor_results is not None:
+        print("\n🏪 КАМЕРА ЗАЛА")
+        total = len(indoor_results)
+        buyers = sum(1 for r in indoor_results if r["bought"])
+        non_buyers = total - buyers
 
-    print(f"\n🏪 КАМЕРА ЗАЛА")
-    total = len(indoor_results)
-    buyers = sum(1 for r in indoor_results if r["bought"])
-    non_buyers = total - buyers
+        print(f"   Всего посетителей (треков): {total}")
+        if total:
+            print(f"   Купили:       {buyers} чел.  ({buyers / total * 100:.0f}% конверсия)")
+        else:
+            print("   Купили:       0 чел. (нет данных)")
+        print(f"   Не купили:    {non_buyers} чел.")
 
-    print(f"   Всего посетителей (треков): {total}")
-    print(f"   Купили:       {buyers} чел.  ({buyers/total*100:.0f}% конверсия)" if total else "")
-    print(f"   Не купили:    {non_buyers} чел.")
+        if indoor_results:
+            durations = [r["duration_sec"] for r in indoor_results]
+            avg_dur = sum(durations) / len(durations)
+            print("\n⏱  ВРЕМЯ ПРЕБЫВАНИЯ")
+            print(f"   Среднее: {avg_dur:.0f} сек ({avg_dur / 60:.1f} мин)")
+            print(f"   Макс:    {max(durations):.0f} сек")
+            print(f"   Мин:     {min(durations):.0f} сек")
 
-    if indoor_results:
-        durations = [r["duration_sec"] for r in indoor_results]
-        avg_dur = sum(durations) / len(durations)
-        max_dur = max(durations)
-        min_dur = min(durations)
-        print(f"\n⏱  ВРЕМЯ ПРЕБЫВАНИЯ")
-        print(f"   Среднее: {avg_dur:.0f} сек ({avg_dur/60:.1f} мин)")
-        print(f"   Макс:    {max_dur:.0f} сек")
-        print(f"   Мин:     {min_dur:.0f} сек")
-
-    print(f"\n📁 ФАЙЛЫ")
-    print(f"   output/entrance_annotated.mp4")
-    print(f"   output/indoor_annotated.mp4")
-    print(f"   output/entrance_events.json")
-    print(f"   output/indoor_results.json")
+    print("\n📁 ФАЙЛЫ")
+    if entrance_events is not None:
+        print(f"   {cfg.entrance.output}")
+        print(f"   {cfg.entrance.events}")
+    if indoor_results is not None:
+        print(f"   {cfg.indoor.output}")
+        print(f"   {cfg.indoor.results}")
     print("=" * 50 + "\n")
 
 
-def main():
-    ensure_dirs()
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Retail CV-MVP: entrance + indoor analytics.")
+    parser.add_argument("--config", default="config.yaml", help="Path to config.yaml")
+    parser.add_argument("--stage", choices=["all", "entrance", "indoor"], default="all",
+                        help="Which pipeline(s) to run")
+    parser.add_argument("--log-level", default="INFO", help="Logging level (INFO, DEBUG, ...)")
+    args = parser.parse_args()
 
-    print("🎬 Шаг 1/2 — Обработка камеры входа...")
-    entrance_events = process_entrance(
-        video_path="videos/entrance.mp4",
-        output_path="output/entrance_annotated.mp4",
-        events_path="output/entrance_events.json"
-    )
+    logger = get_logger(level=getattr(logging, args.log_level.upper(), logging.INFO))
+    cfg = load_config(args.config)
+    ensure_dirs(cfg)
 
-    print("\n🎬 Шаг 2/2 — Обработка камеры зала...")
-    indoor_results = process_indoor(
-        video_path="videos/indoor.mp4",
-        output_path="output/indoor_annotated.mp4",
-        results_path="output/indoor_results.json"
-    )
+    entrance_events = None
+    indoor_results = None
 
-    print_report(entrance_events, indoor_results)
+    if args.stage in ("all", "entrance"):
+        logger.info("Step — entrance camera...")
+        entrance_events = process_entrance(cfg, logger)
+
+    if args.stage in ("all", "indoor"):
+        logger.info("Step — indoor camera...")
+        indoor_results = process_indoor(cfg, logger)
+
+    print_report(cfg, entrance_events, indoor_results)
 
 
 if __name__ == "__main__":

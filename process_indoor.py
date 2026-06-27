@@ -2,49 +2,35 @@
 process_indoor.py
 -----------------
 Indoor camera: tracks people, measures dwell time, detects cashier visits.
-A person is counted as "bought" only if they spend >= CASHIER_MIN_SECONDS in the cashier zone.
+A person is counted as "bought" only if they spend >= cashier_min_seconds of
+CONSECUTIVE time inside the cashier zone.
 """
 
-import cv2
+from __future__ import annotations
+
+import argparse
 import json
+import logging
+from typing import Dict, List
+
+import cv2
 import numpy as np
 from ultralytics import YOLO
-from datetime import timedelta
+
+from config import Config, load_config
+from utils import (
+    PersonTrack,
+    create_writer,
+    format_time,
+    get_logger,
+    open_video,
+    point_in_polygon,
+    pop_stale_tracks,
+    resolve_model_path,
+)
 
 
-# ─────────────────────────────────────────────
-# SETTINGS
-# ─────────────────────────────────────────────
-VIDEO_PATH   = "videos/indoor.mp4"
-OUTPUT_PATH  = "output/indoor_annotated.mp4"
-RESULTS_PATH = "output/indoor_results.json"
-MODEL_PATH   = "yolov8s.pt"
-
-CONF_THRESHOLD      = 0.35
-IOU_THRESHOLD       = 0.5
-CASHIER_MIN_SECONDS = 5
-
-CASHIER_ZONE = [
-    (512, 424),
-    (756, 401),
-    (789, 659),
-    (537, 693),
-]
-# ─────────────────────────────────────────────
-
-
-def format_time(seconds):
-    return str(timedelta(seconds=int(seconds)))
-
-
-def point_in_polygon(point, polygon):
-    px, py = point
-    poly = np.array(polygon, dtype=np.int32)
-    result = cv2.pointPolygonTest(poly, (float(px), float(py)), False)
-    return result >= 0
-
-
-def draw_zone(frame, polygon, color=(255, 165, 0), alpha=0.25):
+def draw_zone(frame, polygon, color=(255, 165, 0), alpha=0.25) -> None:
     overlay = frame.copy()
     pts = np.array(polygon, dtype=np.int32)
     cv2.fillPoly(overlay, [pts], color)
@@ -56,129 +42,145 @@ def draw_zone(frame, polygon, color=(255, 165, 0), alpha=0.25):
                 cv2.FONT_HERSHEY_SIMPLEX, 0.65, (255, 165, 0), 2)
 
 
-def process_indoor(video_path=VIDEO_PATH, output_path=OUTPUT_PATH, results_path=RESULTS_PATH):
-    model = YOLO(MODEL_PATH)
-    cap = cv2.VideoCapture(video_path)
+def process_indoor(cfg: Config, logger: logging.Logger | None = None) -> List[dict]:
+    logger = logger or get_logger()
+    ic = cfg.indoor
 
-    fps = cap.get(cv2.CAP_PROP_FPS) or 25
-    w   = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
-    h   = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+    model = YOLO(resolve_model_path(cfg.model.path, logger))
+    video = open_video(ic.video)
+    fps, w, h = video.fps, video.width, video.height
+    cap = video.cap
+    out = create_writer(ic.output, fps, w, h)
 
-    fourcc = cv2.VideoWriter_fourcc(*"mp4v")
-    out = cv2.VideoWriter(output_path, fourcc, fps, (w, h))
+    max_age_frames = cfg.track_timeout_sec * fps
+    cashier_min_frames = ic.cashier_min_seconds * fps
 
-    track_data = {}
-    frame_idx  = 0
+    tracks: Dict[int, PersonTrack] = {}
+    finished: List[dict] = []
+    total_buyers = 0  # cumulative; survives track cleanup
+    frame_idx = 0
 
-    while cap.isOpened():
-        ret, frame = cap.read()
-        if not ret:
-            break
+    try:
+        while True:
+            ret, frame = cap.read()
+            if not ret:
+                break
 
-        time_sec = frame_idx / fps
+            time_sec = frame_idx / fps
 
-        results = model.track(
-            frame,
-            persist=True,
-            classes=[0],
-            conf=CONF_THRESHOLD,
-            iou=IOU_THRESHOLD,
-            tracker="tracker.yaml",
-            verbose=False
-        )
+            results = model.track(
+                frame,
+                persist=True,
+                classes=[0],
+                conf=cfg.model.conf_threshold,
+                iou=cfg.model.iou_threshold,
+                tracker=cfg.tracker,
+                verbose=False,
+            )
 
-        current_ids = []
+            people_now = 0
 
-        if results[0].boxes.id is not None:
-            boxes = results[0].boxes.xyxy.cpu().numpy()
-            ids   = results[0].boxes.id.cpu().numpy().astype(int)
+            if results[0].boxes.id is not None:
+                boxes = results[0].boxes.xyxy.cpu().numpy()
+                ids = results[0].boxes.id.cpu().numpy().astype(int)
+                people_now = len(ids)
 
-            for box, tid in zip(boxes, ids):
-                tid = int(tid)
-                current_ids.append(tid)
-                x1, y1, x2, y2 = map(int, box)
-                cx = (x1 + x2) // 2
-                foot = (cx, y2)
+                for box, tid in zip(boxes, ids):
+                    tid = int(tid)
+                    x1, y1, x2, y2 = map(int, box)
+                    cx = (x1 + x2) // 2
+                    foot = (cx, y2)
 
-                if tid not in track_data:
-                    track_data[tid] = {
-                        "first_frame":     frame_idx,
-                        "last_frame":      frame_idx,
-                        "cashier_frames":  0,
-                        "visited_cashier": False,
-                    }
+                    track = tracks.get(tid)
+                    if track is None:
+                        track = PersonTrack(
+                            track_id=tid,
+                            first_frame=frame_idx,
+                            last_frame=frame_idx,
+                            last_seen_frame=frame_idx,
+                        )
+                        tracks[tid] = track
 
-                track_data[tid]["last_frame"] = frame_idx
+                    track.last_frame = frame_idx
+                    track.last_seen_frame = frame_idx
 
-                if point_in_polygon(foot, CASHIER_ZONE):
-                    track_data[tid]["cashier_frames"] += 1
-                    seconds_in_zone = track_data[tid]["cashier_frames"] / fps
-                    if seconds_in_zone >= CASHIER_MIN_SECONDS:
-                        track_data[tid]["visited_cashier"] = True
+                    if point_in_polygon(foot, ic.cashier_zone):
+                        track.cashier_frames += 1
+                        track.max_cashier_frames = max(
+                            track.max_cashier_frames, track.cashier_frames
+                        )
+                        if track.cashier_frames >= cashier_min_frames and not track.visited_cashier:
+                            track.visited_cashier = True
+                            total_buyers += 1
+                    else:
+                        # Left the zone -> the consecutive run ends.
+                        track.cashier_frames = 0
 
-                bought          = track_data[tid]["visited_cashier"]
-                seconds_in_zone = track_data[tid]["cashier_frames"] / fps
-                color           = (0, 200, 0) if bought else (200, 200, 200)
+                    bought = track.visited_cashier
+                    seconds_in_zone = track.cashier_frames / fps
+                    color = (0, 200, 0) if bought else (200, 200, 200)
 
-                cv2.rectangle(frame, (x1, y1), (x2, y2), color, 2)
+                    cv2.rectangle(frame, (x1, y1), (x2, y2), color, 2)
 
-                duration = (frame_idx - track_data[tid]["first_frame"]) / fps
-                cv2.putText(frame, f"ID {tid}  {format_time(duration)}",
-                            (x1, y1 - 22),
-                            cv2.FONT_HERSHEY_SIMPLEX, 0.5, color, 2)
+                    duration = (frame_idx - track.first_frame) / fps
+                    cv2.putText(frame, f"ID {tid}  {format_time(duration)}",
+                                (x1, y1 - 22),
+                                cv2.FONT_HERSHEY_SIMPLEX, 0.5, color, 2)
 
-                if seconds_in_zone > 0:
-                    status      = "BOUGHT" if bought else f"at cashier: {seconds_in_zone:.0f}s"
-                    label_color = (0, 255, 100) if bought else (255, 165, 0)
-                    cv2.putText(frame, status, (x1, y1 - 6),
-                                cv2.FONT_HERSHEY_SIMPLEX, 0.45, label_color, 2)
+                    if seconds_in_zone > 0 or bought:
+                        status = "BOUGHT" if bought else f"at cashier: {seconds_in_zone:.0f}s"
+                        label_color = (0, 255, 100) if bought else (255, 165, 0)
+                        cv2.putText(frame, status, (x1, y1 - 6),
+                                    cv2.FONT_HERSHEY_SIMPLEX, 0.45, label_color, 2)
 
-        draw_zone(frame, CASHIER_ZONE)
+            # Finalize and drop tracks that left the scene long ago.
+            for stale in pop_stale_tracks(tracks, frame_idx, max_age_frames):
+                finished.append(stale.to_summary(fps))
 
-        # Stats panel — only In store and Bought
-        people_now = len(current_ids)
-        buyers     = sum(1 for d in track_data.values() if d["visited_cashier"])
+            draw_zone(frame, ic.cashier_zone)
 
-        cv2.rectangle(frame, (0, 0), (220, 65), (20, 20, 20), -1)
-        cv2.putText(frame, f"In store: {people_now}", (10, 25),
-                    cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 2)
-        cv2.putText(frame, f"Bought:   {buyers}",     (10, 52),
-                    cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 220, 100), 2)
+            cv2.rectangle(frame, (0, 0), (220, 65), (20, 20, 20), -1)
+            cv2.putText(frame, f"In store: {people_now}", (10, 25),
+                        cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 2)
+            cv2.putText(frame, f"Bought:   {total_buyers}", (10, 52),
+                        cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 220, 100), 2)
 
-        cv2.putText(frame, format_time(time_sec), (w - 115, 30),
-                    cv2.FONT_HERSHEY_SIMPLEX, 0.65, (200, 200, 200), 2)
+            cv2.putText(frame, format_time(time_sec), (w - 115, 30),
+                        cv2.FONT_HERSHEY_SIMPLEX, 0.65, (200, 200, 200), 2)
 
-        out.write(frame)
-        frame_idx += 1
+            out.write(frame)
+            frame_idx += 1
+    finally:
+        cap.release()
+        out.release()
 
-    cap.release()
-    out.release()
+    # Combine finalized + still-active tracks into the summary.
+    summary = finished + [t.to_summary(fps) for t in tracks.values()]
+    summary.sort(key=lambda s: s["track_id"])
 
-    summary = []
-    for tid, d in track_data.items():
-        duration_sec = (d["last_frame"] - d["first_frame"]) / fps
-        cashier_sec  = d["cashier_frames"] / fps
-        summary.append({
-            "track_id":     tid,
-            "duration_sec": round(duration_sec, 1),
-            "duration_fmt": format_time(duration_sec),
-            "cashier_sec":  round(cashier_sec, 1),
-            "bought":       d["visited_cashier"]
-        })
-
-    with open(results_path, "w", encoding="utf-8") as f:
+    with open(ic.results, "w", encoding="utf-8") as f:
         json.dump(summary, f, ensure_ascii=False, indent=2)
 
     buyers = sum(1 for s in summary if s["bought"])
-    print(f"\nDone!")
-    print(f"  Total tracks:      {len(summary)}")
-    print(f"  Bought:            {buyers} / {len(summary)}")
-    print(f"  Cashier threshold: {CASHIER_MIN_SECONDS}s")
-    print(f"  Video:  {output_path}")
-    print(f"  Data:   {results_path}")
+    logger.info("Done!")
+    logger.info("  Total tracks:      %d", len(summary))
+    logger.info("  Bought:            %d / %d", buyers, len(summary))
+    logger.info("  Cashier threshold: %ss", ic.cashier_min_seconds)
+    logger.info("  Video:  %s", ic.output)
+    logger.info("  Data:   %s", ic.results)
 
     return summary
 
 
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Indoor camera: dwell time + cashier visits.")
+    parser.add_argument("--config", default="config.yaml", help="Path to config.yaml")
+    parser.add_argument("--log-level", default="INFO", help="Logging level (INFO, DEBUG, ...)")
+    args = parser.parse_args()
+
+    logger = get_logger(level=getattr(logging, args.log_level.upper(), logging.INFO))
+    process_indoor(load_config(args.config), logger)
+
+
 if __name__ == "__main__":
-    process_indoor()
+    main()
