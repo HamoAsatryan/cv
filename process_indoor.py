@@ -109,4 +109,4 @@ def process_indoor(
                         tracks[tid] = track
 
                     track.last_frame = frame_idx
-                    track.last_seen
+                    track.last_seen_frame = frame_idx
