@@ -11,7 +11,6 @@ from uuid import uuid4
 from datetime import datetime
 from typing import Any, Dict, Optional
 import json
-import pydantic
 
 
 @dataclass(frozen=True)
@@ -22,15 +21,15 @@ class Event:
     Attributes:
         event_id: Unique identifier for the event (UUIDv4)
         event_type: Type of event (e.g., "entry", "exit", "bought")
-        timestamp: When the event occurred (ISO 8601 format)
+        timestamp: When the event occurred (datetime object)
         source: Identifier for the source system (e.g., "entrance_camera")
         payload: Event-specific data
         metadata: Additional metadata about the event
     """
     
-    event_id: str
+    event_id: uuid4
     event_type: str
-    timestamp: str
+    timestamp: datetime
     source: str
     payload: Dict[str, Any]
     metadata: Dict[str, Any]
@@ -38,9 +37,9 @@ class Event:
     def __post_init__(self):
         """Validate event structure upon creation."""
         if not self.event_id:
-            self.event_id = str(uuid4())
+            self.event_id = uuid4()
         if not self.timestamp:
-            self.timestamp = datetime.now().isoformat()
+            self.timestamp = datetime.now()
         if not self.source:
             raise ValueError("Event source must be specified")
         if not isinstance(self.payload, dict):
@@ -62,9 +61,9 @@ class Event:
     def to_dict(self) -> Dict[str, Any]:
         """Serialize event to dictionary."""
         return {
-            "event_id": self.event_id,
+            "event_id": str(self.event_id),
             "event_type": self.event_type,
-            "timestamp": self.timestamp,
+            "timestamp": self.timestamp.isoformat(),
             "source": self.source,
             "payload": self.payload,
             "metadata": self.metadata
@@ -74,9 +73,9 @@ class Event:
     def from_dict(cls, data: Dict[str, Any]) -> "Event":
         """Deserialize event from dictionary."""
         return cls(
-            event_id=data["event_id"],
+            event_id=uuid4() if data.get("event_id") is None else uuid4(hex=data["event_id"]),
             event_type=data["event_type"],
-            timestamp=data["timestamp"],
+            timestamp=datetime.fromisoformat(data["timestamp"]),
             source=data["source"],
             payload=data["payload"],
             metadata=data["metadata"]

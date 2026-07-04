@@ -30,7 +30,7 @@ class LocalEventBus(EventBus):
         if event_type not in self._subscribers:
             return
             
-        for callback in self._None:
+        for callback in self._subscribers[event_type]:
             try:
                 callback(event)
             except Exception as e:
