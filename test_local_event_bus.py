@@ -62,7 +62,7 @@ class TestLocalEventBus(unittest.TestCase):
         
         bus.subscribe("test_event", callback)
         bus.unsubscribe("test_event", callback)
-        self.assertEqual(len(bus.get, "test_event")), 0)
+        self.assertEqual(len(bus.get_subscribers("test_event")), 0)
 
 
 if __name__ == "__main__":
