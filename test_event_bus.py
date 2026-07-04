@@ -4,8 +4,8 @@ test_event_bus.py
 Unit tests for the EventBus interface.
 """
 
-import unittest  # Import unittest to use TestCase
 from __future__ import annotations
+import unittest  # Import unittest to use TestCase
 from event_bus import EventBus
 from typing import Callable, Dict, List, TypeVar
 
@@ -19,7 +19,7 @@ class TestEventBus(unittest.TestCase):
         self.assertTrue(hasattr(bus, 'publish'))
         self.assertTrue(hasattr(bus, 'subscribe'))
         self.assertTrue(hasattr(bus, 'unsubscribe'))
-        self.assertTrue(hasattr(bus, 'get_subscribers'))
+        self.assertTrue(hasattr(bus, 'get_sub naders'))
     
     def test_publish_method_signature(self):
         """Test that publish method has correct signature."""
