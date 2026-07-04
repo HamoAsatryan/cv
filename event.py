@@ -1,91 +1,79 @@
 """
 event.py
 --------
-Base class for all events in the retail intelligence platform.
-Provides immutable event objects with unique identifiers, timestamps, and payload validation.
+Base event object for the Retail Intelligence Platform.
 """
 
 from __future__ import annotations
-from dataclasses import dataclass
-from uuid import uuid4
-from datetime import datetime
-from typing import Any, Dict, Optional
+
 import json
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from typing import Any
+from uuid import UUID, uuid4
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class Event:
     """
-    Base class for all events in the system.
-    
-    Attributes:
-        event_id: Unique identifier for the event (UUIDv4)
-        event_type: Type of event (e.g., "entry", "exit", "bought")
-        timestamp: When the event occurred (datetime object)
-        source: Identifier for the source system (e.g., "entrance_camera")
-        payload: Event-specific data
-        metadata: Additional metadata about the event
+    Base immutable event.
+
+    Every event in the platform inherits from this class.
     """
-    
-    event_id: uuid4
+
     event_type: str
-    timestamp: datetime
     source: str
-    payload: Dict[str, Any]
-    metadata: Dict[str, Any]
-    
-    def __post_init__(self):
-        """Validate event structure upon creation."""
-        if not self.event_id:
-            self.event_id = uuid4()
-        if not self.timestamp:
-            self.timestamp = datetime.now()
+
+    payload: dict[str, Any] = field(default_factory=dict)
+    metadata: dict[str, Any] = field(default_factory=dict)
+
+    event_id: UUID = field(default_factory=uuid4)
+    timestamp: datetime = field(
+        default_factory=lambda: datetime.now(timezone.utc)
+    )
+
+    def __post_init__(self) -> None:
         if not self.source:
-            raise ValueError("Event source must be specified")
+            raise ValueError("source cannot be empty")
+
         if not isinstance(self.payload, dict):
-            raise ValueError("Payload must be a dictionary")
+            raise TypeError("payload must be dict")
+
         if not isinstance(self.metadata, dict):
-            raise ValueError("Metadata must be a dictionary")
-        
-        # Validate payload against schema
+            raise TypeError("metadata must be dict")
+
         self.validate_payload()
-    
+
     def validate_payload(self) -> None:
         """
-        Validate event payload against schema.
-        This method should be overridden in subclasses with specific validation rules.
+        Override in subclasses.
         """
-        # Placeholder for schema validation
-        pass
-    
-    def to_dict(self) -> Dict[str, Any]:
-        """Serialize event to dictionary."""
+        return
+
+    def to_dict(self) -> dict[str, Any]:
         return {
             "event_id": str(self.event_id),
             "event_type": self.event_type,
             "timestamp": self.timestamp.isoformat(),
             "source": self.source,
             "payload": self.payload,
-            "metadata": self.metadata
+            "metadata": self.metadata,
         }
-    
+
     @classmethod
-    def from_dict(cls, data: Dict[str, Any]) -> "Event":
-        """Deserialize event from dictionary."""
+    def from_dict(cls, data: dict[str, Any]) -> "Event":
         return cls(
-            event_id=uuid4() if data.get("event_id") is None else uuid4(hex=data["event_id"]),
+            event_id=UUID(data["event_id"]),
             event_type=data["event_type"],
             timestamp=datetime.fromisoformat(data["timestamp"]),
             source=data["source"],
-            payload=data["payload"],
-            metadata=data["metadata"]
+            payload=data.get("payload", {}),
+            metadata=data.get("metadata", {}),
         )
-    
+
     def to_json(self) -> str:
-        """Serialize event to JSON string."""
-        return json.dumps(self.to_dict(), default=str)
-    
+        return json.dumps(self.to_dict())
+
     @classmethod
-    def from_json(cls, json_str: str) -> "Event":
-        """Deserialize event from JSON string."""
-        return cls.from_dict(json.loads(json_str))
+    def from_json(cls, raw: str) -> "Event":
+        return cls.from_dict(json.loads(raw))

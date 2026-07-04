@@ -1,66 +1,54 @@
-"""
-event_bus.py
--------------
-Interface for the EventBus in the retail intelligence platform.
-Provides a contract for event publishing and subscription.
-"""
-
 from __future__ import annotations
-from abc import ABC, abstractmethod
-from typing import Callable, Dict, List, TypeVar
 
-T = TypeVar('T')
+from abc import ABC, abstractmethod
+from collections.abc import Callable
+from typing import TypeVar
+
+from event import Event
+
+E = TypeVar("E", bound=Event)
+
 
 class EventBus(ABC):
     """
-    Interface for an event bus that routes events to subscribers.
-    
-    This interface defines the contract for publishing events and subscribing
-    to specific event types. It does not provide an implementation, only the
-    method signatures that must be implemented by concrete event bus classes.
+    Abstract EventBus interface.
     """
-    
+
     @abstractmethod
-    def publish(self, event: T) -> None:
+    def publish(self, event: Event) -> None:
         """
-        Publish an event to all subscribed listeners.
-        
-        Args:
-            event: The event to be published.
+        Publish an event.
         """
-        pass
-    
+        raise NotImplementedError
+
     @abstractmethod
-    def subscribe(self, event_type: str, callback: Callable[[T], None]) -> None:
+    def subscribe(
+        self,
+        event_type: type[E],
+        callback: Callable[[E], None],
+    ) -> None:
         """
-        Subscribe to events of a specific type.
-        
-        Args:
-            event_type: The type of event to subscribe to.
-            callback: The callback function to be called when the event is published.
+        Subscribe to an event type.
         """
-        pass
-    
+        raise NotImplementedError
+
     @abstractmethod
-    def unsubscribe(self, event_type: str, callback: Callable[[T], None]) -> None:
+    def unsubscribe(
+        self,
+        event_type: type[E],
+        callback: Callable[[E], None],
+    ) -> None:
         """
-        Unsubscribe from events of a specific type.
-        
-        Args:
-            event_type: The type of event to unsubscribe from.
-            callback: The callback function to be removed.
+        Remove subscription.
         """
-        pass
-    
+        raise NotImplementedError
+
     @abstractmethod
-    def get_subscribers(self, event_type: str) -> List[Callable[[T], None]]:
+    def get_subscribers(
+        self,
+        event_type: type[E],
+    ) -> list[Callable[[E], None]]:
         """
-        Get a list of callbacks subscribed to a specific event type.
-        
-        Args:
-            event_type: The type of event to get subscribers for.
-            
-        Returns:
-            List of callbacks subscribed to the event type.
+        Return subscribers for an event type.
         """
-        return []
+        raise NotImplementedError

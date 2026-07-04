@@ -15,6 +15,8 @@ import cv2
 from ultralytics import YOLO
 
 from config import Config, load_config
+from event_bus import EventBus
+from event_types import EntryEvent, ExitEvent
 from utils import (
     EntranceTrack,
     create_writer,
@@ -102,8 +104,8 @@ def process_entrance(
                         if crossed and time_sec - track.last_event_time >= ec.cooldown_sec:
                             if _crossed_in(ec.entry_direction, current_side):
                                 entry_count += 1
+                                event_type = "entry"
                                 event = EntryEvent(
-                                    event_type=EventType.ENTRY,
                                     source="entrance_camera",
                                     payload={
                                         "track_id": tid,
@@ -113,8 +115,8 @@ def process_entrance(
                                 )
                             else:
                                 exit_count += 1
+                                event_type = "exit"
                                 event = ExitEvent(
-                                    event_type=EventType.EXIT,
                                     source="entrance_camera",
                                     payload={
                                         "track_id": tid,
@@ -184,8 +186,7 @@ def main() -> None:
     args = parser.parse_args()
 
     logger = get_logger(level=getattr(logging, args.log_level.upper(), logging.INFO))
-    event_bus = LocalEventBus()
-    process_entrance(load_config(args.config), logger, event_bus)
+    process_entrance(load_config(args.config), logger)
 
 
 if __name__ == "__main__":

@@ -1,45 +1,81 @@
 """
 event_types.py
--------------
-Concrete event types for the retail intelligence platform.
-Each event type inherits from the base Event class and implements specific payload validation.
+--------------
+Concrete event types for the Retail Intelligence Platform.
 """
 
 from __future__ import annotations
+
 from dataclasses import dataclass
+from enum import StrEnum
+
 from event import Event
-from uuid import uuid4
-from datetime import datetime
-from typing import Dict, Any
 
 
-@dataclass(frozen=True)
-class EntryEvent(Event):
+class EventType(StrEnum):
     """
-    Event representing a customer entering the store.
+    Supported platform event types.
     """
-    event_type: str = "entry"
-    
-    def __post_init__(self):
-        super().__post_init__()
-        self._validate_payload()
-    
-    def _validate_payload(self) -> None:
-        """Validate payload structure for EntryEvent."""
-        if not isinstance(self.payload.get("track_id"), int):
-            raise ValueError("EntryEvent must have an integer track_id")
-        if not isinstance(self.payload.get("frame"), int):
-            raise ValueError("EntryEvent must have an integer frame number")
-        if not isinstance(self.payload.get("time_sec"), (int, float)):
-            raise ValueError("EntryEvent must have a numeric time_sec")
+
+    ENTRY = "entry"
+    EXIT = "exit"
+    PURCHASE = "purchase"
 
 
-@dataclass(frozen=True)
-class ExitEvent(Event):
+@dataclass(slots=True, frozen=True)
+class CVEvent(Event):
     """
-    Event representing a customer exiting the store.
+    Base class for all Computer Vision events.
     """
-    event_type: str = "exit"
-    
-    def __post_init__(self):
-        super().__post
+
+    def validate_payload(self) -> None:
+        required_fields = {
+            "track_id": int,
+            "frame": int,
+            "time_sec": (int, float),
+        }
+
+        for field_name, expected_type in required_fields.items():
+            value = self.payload.get(field_name)
+
+            if not isinstance(value, expected_type):
+                raise ValueError(
+                    f"{field_name} must be of type {expected_type}"
+                )
+
+
+@dataclass(slots=True, frozen=True)
+class EntryEvent(CVEvent):
+    """
+    Customer entered the monitored area.
+    """
+
+    event_type: str = EventType.ENTRY
+
+
+@dataclass(slots=True, frozen=True)
+class ExitEvent(CVEvent):
+    """
+    Customer exited the monitored area.
+    """
+
+    event_type: str = EventType.EXIT
+
+
+@dataclass(slots=True, frozen=True)
+class PurchaseEvent(CVEvent):
+    """
+    Customer completed a purchase.
+    """
+
+    event_type: str = EventType.PURCHASE
+
+    def validate_payload(self) -> None:
+        super().validate_payload()
+
+        cashier_seconds = self.payload.get("cashier_seconds")
+
+        if not isinstance(cashier_seconds, (int, float)):
+            raise ValueError(
+                "cashier_seconds must be int or float"
+            )

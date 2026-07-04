@@ -1,74 +1,92 @@
 """
 local_event_bus.py
--------------------
-Implementation of the EventBus interface using in-process dispatch.
+------------------
+In-process implementation of the EventBus interface.
 """
 
 from __future__ import annotations
-from event_bus import EventBus
-from typing import Callable, Dict, List, TypeVar
 
-T = TypeVar('T')
+import logging
+from collections import defaultdict
+from collections.abc import Callable
+from typing import TypeVar
+
+from event import Event
+from event_bus import EventBus
+
+E = TypeVar("E", bound=Event)
+
+logger = logging.getLogger(__name__)
+
 
 class LocalEventBus(EventBus):
     """
-    Concrete implementation of the EventBus interface using in-process dispatching.
-    Events are published and subscribed to within the same process.
+    Simple in-process EventBus implementation.
+
+    Intended for MVP and local execution.
     """
-    
-    def __init__(self):
-        self._subscribers: Dict[str, List[Callable[[T], None]]] = {}
-    
-    def publish(self, event: T) -> None:
+
+    def __init__(self) -> None:
+        self._subscribers: dict[type[Event], list[Callable[[Event], None]]] = (
+            defaultdict(list)
+        )
+
+    def publish(self, event: Event) -> None:
         """
-        Publish an event to all subscribed listeners.
-        
-        Args:
-            event: The event to be published.
+        Publish an event to all subscribers.
         """
-        event_type = event.event_type
-        if event_type not in self._subscribers:
-            return
-            
-        for callback in self._subscribers[event_type]:
+
+        subscribers = self._subscribers.get(type(event), [])
+
+        for callback in subscribers:
             try:
                 callback(event)
-            except Exception as e:
-                # Log error but continue processing other callbacks
-                pass
-    
-    def subscribe(self, event_type: str, callback: Callable[[T], None]) -> None:
+            except Exception:
+                logger.exception(
+                    "Event handler failed for %s",
+                    event.event_type,
+                )
+
+    def subscribe(
+        self,
+        event_type: type[E],
+        callback: Callable[[E], None],
+    ) -> None:
         """
-        Subscribe to events of a specific type.
-        
-        Args:
-            event_type: The type of event to subscribe to.
-            callback: The callback function to be called when the event is published.
+        Subscribe callback to an event type.
         """
-        if event_type not in self._subscribers:
-            self._subscribers[event_type] = []
-            
-        self._subscribers[event_type].append(callback)
-    
-    def unsubscribe(self, event_type: str, callback: Callable[[T], None]) -> None:
+
+        subscribers = self._subscribers[event_type]
+
+        if callback not in subscribers:
+            subscribers.append(callback)
+
+    def unsubscribe(
+        self,
+        event_type: type[E],
+        callback: Callable[[E], None],
+    ) -> None:
         """
-        Unsubscribe from events of a specific type.
-        
-        Args:
-            event_type: The type of event to unsubscribe from.
-            callback: The callback function to be removed.
+        Remove callback subscription.
         """
-        if event_type in self._subscribers:
-            self._subscribers[event_type].remove(callback)
-    
-    def get_subscribers(self, event_type: str) -> List[Callable[[T], None]]:
+
+        subscribers = self._subscribers.get(event_type)
+
+        if not subscribers:
+            return
+
+        if callback in subscribers:
+            subscribers.remove(callback)
+
+        if not subscribers:
+            self._subscribers.pop(event_type, None)
+
+    def get_subscribers(
+        self,
+        event_type: type[E],
+    ) -> list[Callable[[E], None]]:
         """
-        Get a list of callbacks subscribed to a specific event type.
-        
-        Args:
-            event_type: The type of event to get subscribers for.
-            
-        Returns:
-            List of callbacks subscribed to the event type.
+        Return subscribers for an event type.
         """
-        return self._subscribers.get(event_type, [])
+
+        return list(self._subscribers.get(event_type, []))

@@ -18,3 +18,4 @@ output/
 .vscode/
 .DS_Store
 Thumbs.db
+.aider*
