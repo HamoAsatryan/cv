@@ -37,7 +37,11 @@ def _crossed_in(entry_direction: str, current_side: float) -> bool:
     return current_side > 0
 
 
-def process_entrance(cfg: Config, logger: logging.Logger | None = None) -> List[dict]:
+def process_entrance(
+    cfg: Config,
+    logger: logging.Logger | None = None,
+    event_bus: EventBus | None = None,
+) -> List[dict]:
     logger = logger or get_logger()
     ec = cfg.entrance
 
@@ -98,10 +102,26 @@ def process_entrance(cfg: Config, logger: logging.Logger | None = None) -> List[
                         if crossed and time_sec - track.last_event_time >= ec.cooldown_sec:
                             if _crossed_in(ec.entry_direction, current_side):
                                 entry_count += 1
-                                event_type = "entry"
+                                event = EntryEvent(
+                                    event_type=EventType.ENTRY,
+                                    source="entrance_camera",
+                                    payload={
+                                        "track_id": tid,
+                                        "frame": frame_idx,
+                                        "time_sec": round(time_sec, 2),
+                                    },
+                                )
                             else:
                                 exit_count += 1
-                                event_type = "exit"
+                                event = ExitEvent(
+                                    event_type=EventType.EXIT,
+                                    source="entrance_camera",
+                                    payload={
+                                        "track_id": tid,
+                                        "frame": frame_idx,
+                                        "time_sec": round(time_sec, 2),
+                                    },
+                                )
 
                             track.last_event_time = time_sec
                             events.append({
@@ -111,6 +131,9 @@ def process_entrance(cfg: Config, logger: logging.Logger | None = None) -> List[
                                 "time_sec": round(time_sec, 2),
                             })
                             logger.info("[%s] ID %d: %s", format_time(time_sec), tid, event_type.upper())
+
+                            if event_bus:
+                                event_bus.publish(event)
 
                     track.last_side = current_side
 
@@ -161,7 +184,8 @@ def main() -> None:
     args = parser.parse_args()
 
     logger = get_logger(level=getattr(logging, args.log_level.upper(), logging.INFO))
-    process_entrance(load_config(args.config), logger)
+    event_bus = LocalEventBus()
+    process_entrance(load_config(args.config), logger, event_bus)
 
 
 if __name__ == "__main__":

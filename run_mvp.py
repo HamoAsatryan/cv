@@ -88,11 +88,13 @@ def main() -> None:
 
     if args.stage in ("all", "entrance"):
         logger.info("Step — entrance camera...")
-        entrance_events = process_entrance(cfg, logger)
+        event_bus = LocalEventBus()
+        entrance_events = process_entrance(cfg, logger, event_bus)
 
     if args.stage in ("all", "indoor"):
         logger.info("Step — indoor camera...")
-        indoor_results = process_indoor(cfg, logger)
+        event_bus = LocalEventBus()
+        indoor_results = process_indoor(cfg, logger, event_bus)
 
     print_report(cfg, entrance_events, indoor_results)
 
