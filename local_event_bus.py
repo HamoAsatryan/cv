@@ -1,10 +1,11 @@
 """
 local_event_bus.py
 -------------------
-Implementation of the EventBus interface using in-process dispatching.
+Implementation of the EventBus interface using in-process dispatch.
 """
 
 from __future__ import annotations
+from event_bus import EventBus
 from typing import Callable, Dict, List, TypeVar
 
 T = TypeVar('T')
@@ -29,7 +30,7 @@ class LocalEventBus(EventBus):
         if event_type not in self._subscribers:
             return
             
-        for callback in self._subscribers[event_type]:
+        for callback in self._None:
             try:
                 callback(event)
             except Exception as e:
