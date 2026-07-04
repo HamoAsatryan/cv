@@ -6,6 +6,7 @@ Each event type inherits from the base Event class and implements specific paylo
 """
 
 from __future__ import annotations
+from dataclasses import dataclass
 from event import Event
 from uuid import uuid4
 from datetime import datetime
@@ -50,28 +51,4 @@ class ExitEvent(Event):
             raise ValueError("ExitEvent must have an integer track_id")
         if not isinstance(self.payload.get("frame"), int):
             raise ValueError("ExitEvent must have an integer frame number")
-        if not isinstance(self.payload.get("time_sec"), (int, float)):
-            raise ValueError("ExitEvent must have a numeric time_sec")
-
-
-@dataclass(frozen=True)
-class BoughtEvent(Event):
-    """
-    Event representing a customer purchase at the cashier.
-    """
-    event_type = "bought"
-    
-    def __post_init__(self):
-        super().__post_init__()
-        self._validate_payload()
-    
-    def _validate_payload(self) -> None:
-        """Validate payload structure for BoughtEvent."""
-        if not isinstance(self.payload.get("track_id"), int):
-            raise ValueError("BoughtEvent must have an integer track_id")
-        if not isinstance(self.payload.get("frame"), int):
-            raise ValueError("BoughtEvent must have an integer frame number")
-        if not isinstance(self.payload.get("time_sec"), (int, float)):
-            raise ValueError("BoughtEvent must have a numeric time_sec")
-        if not isinstance(self.payload.get("cashier_seconds"), (int, float)):
-            raise ValueError("BoughtEvent must have a numeric cashier_seconds")
+        if not isinstance(self.payload.get("time
