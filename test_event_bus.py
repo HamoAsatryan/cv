@@ -4,6 +4,7 @@ test_event_bus.py
 Unit tests for the EventBus interface.
 """
 
+import unittest  # Import unittest to use TestCase
 from __future__ import annotations
 from event_bus import EventBus
 from typing import Callable, Dict, List, TypeVar
