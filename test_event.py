@@ -1,13 +1,14 @@
 """
 test_event.py
 -------------
-Unit tests for the Event class.
+Unit tests for the Event class and its concrete implementations.
 """
 
 import unittest
 from datetime import datetime
 from uuid import uuid4
 from event import Event
+from event_types import EntryEvent, ExitEvent, BoughtEvent
 
 
 class TestEvent(unittest.TestCase):
@@ -86,6 +87,135 @@ class TestEvent(unittest.TestCase):
                 source="test_source",
                 payload={"key": "value"},
                 metadata="not a dict"
+            )
+    
+    def test_entry_event(self):
+        """Test EntryEvent creation and validation."""
+        event = EntryEvent(
+            source="entrance_camera",
+            payload={
+                "track_id": 123,
+                "frame": 456,
+                "time_sec": 12.34
+            },
+            metadata={
+                "schema_version": "1.0.0",
+                "source": "entrance_camera"
+            }
+        )
+        
+        self.assertEqual(event.event_type, "entry")
+        self.assertEqual(event.payload, {
+            "track_id": 123,
+            "frame": 456,
+            "time_sec": 12.34
+        })
+        self.assertEqual(event.metadata, {
+            "schema_version": "1.0.0",
+            "source": "entrance_camera"
+        })
+    
+    def test_invalid_entry_event(self):
+        """Test invalid EntryEvent payload."""
+        with self.assertRaises(ValueError):
+            EntryEvent(
+                source="entrance_camera",
+                payload={
+                    "track_id": "not an int",
+                    "frame": 456,
+                    "time_sec": 12.34
+                },
+                metadata={
+                    "schema_version": "1.0.0",
+                    "source": "entrance_camera"
+                }
+            )
+    
+    def test_exit_event(self):
+        """Test ExitEvent creation and validation."""
+        event = ExitEvent(
+            source="entrance_camera",
+            payload={
+                "track_id": 123,
+                "frame": 456,
+                "time_sec": 12.34
+            },
+            metadata={
+                "schema_version": "1.0.0",
+                "source": "entrance_camera"
+            }
+        )
+        
+        self.assertEqual(event.event_type, "exit")
+        self.assertEqual(event.payload, {
+            "track_id": 123,
+            "frame": 456,
+            "time_sec": 12.34
+        })
+        self.assertEqual(event.metadata, {
+            "schema_version": "1.0.0",
+            "source": "entrance_camera"
+        })
+    
+    def test_invalid_exit_event(self):
+        """Test invalid ExitEvent payload."""
+        with self.assertRaises(ValueError):
+            ExitEvent(
+                source="entrance_camera",
+                payload={
+                    "track_id": "not an int",
+                    "frame": 456,
+                    "time_sec": 12.34
+                },
+                metadata={
+                    "schema_version": "1.0.0",
+                    "source": "entrance_camera"
+                }
+            )
+    
+    def test_bought_event(self):
+        """Test BoughtEvent creation and validation."""
+        event = BoughtEvent(
+            source="indoor_camera",
+            payload={
+                "track_id": 123,
+                "frame": 456,
+                "time_sec": 12.34,
+                "cashier_seconds": 5.67
+            },
+            metadata={
+                "schema_version": "1.0.0",
+                "source": "indoor_camera"
+            }
+        )
+        
+        self.assertEqual(event.event_type, "bought")
+        self.assertEqual(event.payload, {
+            "track_id": 123,
+            "frame": 456,
+            "time_sec": 12.34,
+            "cashier_seconds": 5.67
+        })
+        self.assertEqual(event.metadata, {
+            "schema_version": "1.0.0",
+            "source": "indoor_camera"
+        })
+    
+    def test_invalid_bought_event(self):
+        """Test invalid BoughtEvent payload."""
+        with self.assertRaises(ValueError):
+            BoughtEvent(
+                source="indoor_camera",
+                payload={
+                    "track_id": "not an int",
+                    "frame": 456,
+                    "time_sec": 12.34,
+                    "cashier_seconds": 5.67
+                },
+                metadata={
+                    "schema_version": "1.0.0",
+                    "source": "indoor_camera"
+                }
             )
 
 
