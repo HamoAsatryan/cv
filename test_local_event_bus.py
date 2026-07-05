@@ -6,7 +6,7 @@ Unit tests for the LocalEventBus implementation.
 
 from local_event_bus import LocalEventBus  # Import the LocalEventBus class
 import unittest
-from typing import Callable, Dict, List, TypeVar
+from typing import TypeVar
 
 T = TypeVar('T')
 

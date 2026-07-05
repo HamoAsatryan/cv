@@ -6,3 +6,18 @@ supervision==0.21.0
 torch==2.3.0
 torchvision==0.18.0
 pyyaml==6.0.1
+
+# Application Layer — REST API (api/ package)
+fastapi==0.128.8
+pydantic==2.12.5
+uvicorn==0.34.0
+
+# Identity & Multi-Tenant Foundation (identity/ organizations/ projects/ identity_api/)
+SQLAlchemy==2.0.51
+alembic==1.18.5
+argon2-cffi==25.1.0
+PyJWT==2.13.0
+email-validator==2.3.0
+
+# Test-only (API endpoint / OpenAPI tests via Starlette TestClient)
+httpx==0.28.1

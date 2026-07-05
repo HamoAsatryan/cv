@@ -1,0 +1,64 @@
+# =============================================================================
+# Backend image - FULL / CV (production)
+# Services: processing (processing.api.app), runtime (control plane).
+# Includes the computer-vision stack (torch, opencv-headless, ultralytics).
+# This image is intentionally large; only CV-touching services use it.
+# Build context: repository root.
+# =============================================================================
+
+# ---- Stage 1: builder -------------------------------------------------------
+FROM python:3.12-slim AS builder
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends build-essential libpq-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN python -m venv /opt/venv
+ENV PATH="/opt/venv/bin:$PATH"
+
+COPY deployment/docker/backend/requirements.full.txt /tmp/requirements.txt
+RUN pip install --upgrade pip \
+    && pip install -r /tmp/requirements.txt
+
+# ---- Stage 2: runtime -------------------------------------------------------
+FROM python:3.12-slim AS runtime
+
+# libpq5 for psycopg2; libGL/glib for opencv-headless runtime; tini for signals.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        libpq5 libglib2.0-0 libgl1 tini \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd --system --gid 10001 app \
+    && useradd --system --uid 10001 --gid app --home /app --no-create-home app
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PYTHONPATH=/app \
+    PATH="/opt/venv/bin:$PATH"
+
+COPY --from=builder /opt/venv /opt/venv
+
+WORKDIR /app
+COPY . /app
+
+RUN sed -i 's/\r$//' /app/deployment/docker/backend/entrypoint.sh \
+    && mkdir -p /data && chown -R app:app /app /data \
+    && chmod +x /app/deployment/docker/backend/entrypoint.sh
+
+USER app
+
+EXPOSE 8000
+
+ENTRYPOINT ["/usr/bin/tini", "--", "/app/deployment/docker/backend/entrypoint.sh"]
+
+# Runtime control plane uses the app factory (no module-level app exists).
+CMD ["uvicorn", "--factory", "runtime.api.factory:create_runtime_app", \
+     "--host", "0.0.0.0", "--port", "8000", \
+     "--log-config", "/app/deployment/logging/uvicorn-logging.json"]
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
+    CMD ["python", "/app/deployment/docker/backend/healthcheck.py"]

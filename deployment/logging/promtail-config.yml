@@ -1,0 +1,47 @@
+# Promtail: discovers Docker containers via the Docker API and ships their logs
+# to Loki. App services emit JSON (uvicorn --log-config), which is parsed here so
+# fields like level/logger become queryable labels/structured metadata.
+server:
+  http_listen_port: 9080
+  grpc_listen_port: 0
+
+positions:
+  filename: /tmp/positions.yaml
+
+clients:
+  - url: http://loki:3100/loki/api/v1/push
+
+scrape_configs:
+  - job_name: docker
+    docker_sd_configs:
+      - host: unix:///var/run/docker.sock
+        refresh_interval: 10s
+    relabel_configs:
+      # Container name (strip leading slash).
+      - source_labels: ["__meta_docker_container_name"]
+        regex: "/(.*)"
+        target_label: container
+      # Only ship logs from this project's compose stack.
+      - source_labels: ["__meta_docker_container_label_com_docker_compose_project"]
+        target_label: compose_project
+      - source_labels: ["__meta_docker_container_label_com_docker_compose_service"]
+        target_label: service
+      - source_labels: ["__meta_docker_container_label_logging"]
+        regex: "promtail"
+        action: keep
+    pipeline_stages:
+      # App logs are JSON objects; extract common fields when present.
+      - json:
+          expressions:
+            level: level
+            logger: logger
+            timestamp: timestamp
+      - labels:
+          level:
+          logger:
+      - timestamp:
+          source: timestamp
+          format: RFC3339
+          fallback_formats:
+            - RFC3339Nano
+            - Unix

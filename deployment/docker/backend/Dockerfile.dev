@@ -1,0 +1,36 @@
+# =============================================================================
+# Backend image - DEVELOPMENT
+# Single image for all backend services with hot-reload. Source is bind-mounted
+# from the host in docker-compose.dev.yml, so this only provides the toolchain.
+# Includes the full (CV) dependency set so any service can run. Runs as non-root.
+# Build context: repository root.
+# =============================================================================
+FROM python:3.12-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PYTHONPATH=/app \
+    PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    PATH="/opt/venv/bin:$PATH"
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        build-essential libpq-dev libpq5 libglib2.0-0 libgl1 tini \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd --system --gid 10001 app \
+    && useradd --system --uid 10001 --gid app --home /app --no-create-home app
+
+RUN python -m venv /opt/venv
+COPY deployment/docker/backend/requirements.full.txt /tmp/requirements.txt
+RUN pip install --upgrade pip && pip install -r /tmp/requirements.txt \
+    && pip install watchfiles==0.24.0
+
+WORKDIR /app
+RUN mkdir -p /data && chown -R app:app /data
+
+USER app
+EXPOSE 8000
+
+ENTRYPOINT ["/usr/bin/tini", "--"]
+CMD ["uvicorn", "api.app:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]

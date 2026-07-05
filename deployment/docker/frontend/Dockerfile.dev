@@ -1,0 +1,17 @@
+# =============================================================================
+# Frontend image (development) - Vite dev server with HMR.
+# Source is bind-mounted in docker-compose.dev.yml; this only provides node +
+# installed deps. Build context: frontend/
+# =============================================================================
+FROM node:20-alpine
+
+WORKDIR /app
+
+COPY package.json package-lock.json ./
+RUN npm ci
+
+COPY . .
+
+EXPOSE 5173
+# --host exposes the dev server on all interfaces inside the container.
+CMD ["npm", "run", "dev", "--", "--host", "0.0.0.0", "--port", "5173"]

@@ -1,0 +1,26 @@
+# blackbox_exporter modules used by Prometheus to probe service endpoints.
+modules:
+  http_2xx:
+    prober: http
+    timeout: 5s
+    http:
+      valid_http_versions: ["HTTP/1.1", "HTTP/2.0"]
+      # The platform /ready endpoint returns 503 when not ready; treat 200 and
+      # 503 both as "reachable" so we distinguish down (no response) from
+      # not-ready. Tighten to [200] for strict readiness gating.
+      valid_status_codes: [200, 503]
+      method: GET
+      follow_redirects: true
+      preferred_ip_protocol: ip4
+
+  http_2xx_strict:
+    prober: http
+    timeout: 5s
+    http:
+      valid_status_codes: [200]
+      method: GET
+      preferred_ip_protocol: ip4
+
+  tcp_connect:
+    prober: tcp
+    timeout: 5s

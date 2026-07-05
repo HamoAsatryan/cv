@@ -1,0 +1,55 @@
+# ---------------------------------------------------------------------------
+# Docker build context excludes.
+# Keeps backend images small and deterministic. Frontend build uses its own
+# context (frontend/) with deployment/docker/frontend/.dockerignore.
+# ---------------------------------------------------------------------------
+
+# Python runtime / caches
+.venv/
+venv/
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+*.egg-info/
+
+# Local databases / generated artifacts (never bake into an image)
+*.db
+*.sqlite
+*.sqlite3
+events.db
+identity.db
+output/
+videos/
+*.pt
+
+# Frontend (built in its own image / context)
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+node_modules/
+
+# Version control / editor / OS noise
+.git/
+.gitignore
+.github/
+.idea/
+.vscode/
+*.log
+.DS_Store
+Thumbs.db
+
+# Docs & design (not needed at runtime)
+docs/
+project_brain/
+*.md
+
+# Deployment artifacts are copied selectively; exclude secrets
+deployment/**/certs/*
+deployment/**/*.env
+!deployment/**/*.env.example

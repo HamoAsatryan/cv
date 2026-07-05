@@ -1,0 +1,2 @@
+# Place TLS material here (git-ignored): fullchain.pem + privkey.pem.
+# This directory is mounted read-only to /etc/nginx/certs in the nginx service.

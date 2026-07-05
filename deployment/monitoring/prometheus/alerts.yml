@@ -1,0 +1,67 @@
+# Baseline alerting rules. Wire these to Alertmanager (not included by default)
+# or view firing alerts in the Prometheus UI / Grafana.
+groups:
+  - name: availability
+    rules:
+      - alert: ServiceDown
+        expr: probe_success == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Service probe failing ({{ $labels.instance }})"
+          description: "Black-box probe for {{ $labels.instance }} has failed for >2m."
+
+      - alert: HighProbeLatency
+        expr: probe_duration_seconds > 2
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Slow endpoint ({{ $labels.instance }})"
+          description: "{{ $labels.instance }} probe latency >2s for 5m."
+
+  - name: infrastructure
+    rules:
+      - alert: PostgresDown
+        expr: pg_up == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "PostgreSQL is down"
+          description: "postgres-exporter reports pg_up=0."
+
+      - alert: RedisDown
+        expr: redis_up == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Redis is down"
+
+      - alert: HostHighMemory
+        expr: (1 - (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)) > 0.9
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Host memory >90%"
+
+      - alert: HostHighCPU
+        expr: (1 - avg by (instance) (rate(node_cpu_seconds_total{mode="idle"}[5m]))) > 0.9
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Host CPU >90% for 10m"
+
+  - name: containers
+    rules:
+      - alert: ContainerRestarting
+        expr: increase(container_start_time_seconds[15m]) > 3
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Container restart loop ({{ $labels.name }})"

@@ -22,14 +22,23 @@ class EventType(StrEnum):
     PURCHASE = "purchase"
 
 
-@dataclass(slots=True, frozen=True)
+@dataclass(slots=True, frozen=True, kw_only=True)
 class CVEvent(Event):
     """
     Base class for all Computer Vision events.
+
+    ``kw_only=True`` is required on every concrete event: the base ``Event``
+    declares ``event_type`` / ``source`` as non-default fields, and subclasses
+    give ``event_type`` a default. Without keyword-only fields, Python 3.12's
+    dataclass ordering rule raises ``TypeError: non-default argument 'source'
+    follows default argument``. Making the subclass fields keyword-only removes
+    the positional-ordering constraint while preserving the base ``Event`` API
+    (which stays positional-compatible), serialization, EventBus dispatch,
+    inheritance, and any future event subclasses.
     """
 
     def validate_payload(self) -> None:
-        required_fields = {
+        required_fields: dict[str, type | tuple[type, ...]] = {
             "track_id": int,
             "frame": int,
             "time_sec": (int, float),
@@ -44,7 +53,7 @@ class CVEvent(Event):
                 )
 
 
-@dataclass(slots=True, frozen=True)
+@dataclass(slots=True, frozen=True, kw_only=True)
 class EntryEvent(CVEvent):
     """
     Customer entered the monitored area.
@@ -53,7 +62,7 @@ class EntryEvent(CVEvent):
     event_type: str = EventType.ENTRY
 
 
-@dataclass(slots=True, frozen=True)
+@dataclass(slots=True, frozen=True, kw_only=True)
 class ExitEvent(CVEvent):
     """
     Customer exited the monitored area.
@@ -62,7 +71,7 @@ class ExitEvent(CVEvent):
     event_type: str = EventType.EXIT
 
 
-@dataclass(slots=True, frozen=True)
+@dataclass(slots=True, frozen=True, kw_only=True)
 class PurchaseEvent(CVEvent):
     """
     Customer completed a purchase.
@@ -71,7 +80,12 @@ class PurchaseEvent(CVEvent):
     event_type: str = EventType.PURCHASE
 
     def validate_payload(self) -> None:
-        super().validate_payload()
+        # Explicit two-argument ``super`` is required here: ``@dataclass(
+        # slots=True)`` rebuilds the class object, so the zero-argument
+        # ``super()`` closure cell points at the pre-slots class and raises
+        # ``TypeError: super(type, obj): obj must be an instance or subtype of
+        # type`` at runtime. The explicit form binds to the real class.
+        super(PurchaseEvent, self).validate_payload()
 
         cashier_seconds = self.payload.get("cashier_seconds")
 
