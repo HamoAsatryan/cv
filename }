@@ -1,0 +1,24 @@
+
+## 6. Event Versioning
+- All events must include semantic versioning in `metadata.schema_version`
+- Versioning follows SemVer (MAJOR.MINOR.PATCH)
+- Backward compatibility guarantees:
+  - Minor version updates: compatible with previous versions
+  - Major version updates: require schema migration
+
+## 7. Event Identifiers
+- **UUIDv4**: Universally unique identifier for each event
+- **Event ID**: Composed of:
+  - Timestamp (YYYYMMDDHHMMSS)
+  - Source identifier
+  - Sequence number
+- **Correlation ID**: For linking related events
+
+## 8. Event Timestamps
+- **Event Time**: When the occurrence happened (ISO 8601)
+- **Capture Time**: When the event was recorded (for video streams)
+- **Processing Time**: When the event was generated (for analytics)
+- **Storage Time**: When the event was persisted
+
+## 9. Event Metadata
+Minimum required metadata:

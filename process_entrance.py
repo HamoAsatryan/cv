@@ -15,6 +15,8 @@ import cv2
 from ultralytics import YOLO
 
 from config import Config, load_config
+from event_bus import EventBus
+from event_types import EntryEvent, ExitEvent
 from utils import (
     EntranceTrack,
     create_writer,
@@ -37,7 +39,11 @@ def _crossed_in(entry_direction: str, current_side: float) -> bool:
     return current_side > 0
 
 
-def process_entrance(cfg: Config, logger: logging.Logger | None = None) -> List[dict]:
+def process_entrance(
+    cfg: Config,
+    logger: logging.Logger | None = None,
+    event_bus: EventBus | None = None,
+) -> List[dict]:
     logger = logger or get_logger()
     ec = cfg.entrance
 
@@ -99,9 +105,25 @@ def process_entrance(cfg: Config, logger: logging.Logger | None = None) -> List[
                             if _crossed_in(ec.entry_direction, current_side):
                                 entry_count += 1
                                 event_type = "entry"
+                                event = EntryEvent(
+                                    source="entrance_camera",
+                                    payload={
+                                        "track_id": tid,
+                                        "frame": frame_idx,
+                                        "time_sec": round(time_sec, 2),
+                                    },
+                                )
                             else:
                                 exit_count += 1
                                 event_type = "exit"
+                                event = ExitEvent(
+                                    source="entrance_camera",
+                                    payload={
+                                        "track_id": tid,
+                                        "frame": frame_idx,
+                                        "time_sec": round(time_sec, 2),
+                                    },
+                                )
 
                             track.last_event_time = time_sec
                             events.append({
@@ -111,6 +133,9 @@ def process_entrance(cfg: Config, logger: logging.Logger | None = None) -> List[
                                 "time_sec": round(time_sec, 2),
                             })
                             logger.info("[%s] ID %d: %s", format_time(time_sec), tid, event_type.upper())
+
+                            if event_bus:
+                                event_bus.publish(event)
 
                     track.last_side = current_side
 

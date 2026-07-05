@@ -18,6 +18,8 @@ import numpy as np
 from ultralytics import YOLO
 
 from config import Config, load_config
+from event_bus import EventBus
+from event_types import PurchaseEvent
 from utils import (
     PersonTrack,
     create_writer,
@@ -42,7 +44,7 @@ def draw_zone(frame, polygon, color=(255, 165, 0), alpha=0.25) -> None:
                 cv2.FONT_HERSHEY_SIMPLEX, 0.65, (255, 165, 0), 2)
 
 
-def process_indoor(cfg: Config, logger: logging.Logger | None = None) -> List[dict]:
+def process_indoor(cfg: Config, logger: logging.Logger | None = None, event_bus: EventBus | None = None) -> List[dict]:
     logger = logger or get_logger()
     ic = cfg.indoor
 
@@ -112,6 +114,20 @@ def process_indoor(cfg: Config, logger: logging.Logger | None = None) -> List[di
                         if track.cashier_frames >= cashier_min_frames and not track.visited_cashier:
                             track.visited_cashier = True
                             total_buyers += 1
+                            if event_bus is not None:
+                                event_bus.publish(PurchaseEvent(
+                                    source="indoor_camera",
+                                    payload={
+                                        "track_id": tid,
+                                        "frame": frame_idx,
+                                        "time_sec": round(time_sec, 2),
+                                        "cashier_seconds": track.cashier_frames / fps,
+                                    },
+                                    metadata={
+                                        "camera": "indoor",
+                                        "video": ic.video,
+                                    },
+                                ))
                     else:
                         # Left the zone -> the consecutive run ends.
                         track.cashier_frames = 0

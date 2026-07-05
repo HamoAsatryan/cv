@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import pytest
 
 from utils import EntranceTrack, PersonTrack, pop_stale_tracks
 

@@ -1,0 +1,88 @@
+# =============================================================================
+# Development overlay. Adds hot-reload, source bind-mounts, and a Vite dev
+# server. Use WITH the base file:
+#
+#   cd deployment
+#   cp .env.development.example .env
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build
+#
+# Open the app at http://localhost:5173 (Vite HMR). APIs are reachable through
+# the nginx edge at http://localhost:8080/api/<service>/ (CORS enabled in dev).
+# =============================================================================
+
+x-backend-dev: &backend-dev
+  image: rip-backend-dev:${IMAGE_TAG:-dev}
+  build:
+    context: ..
+    dockerfile: deployment/docker/backend/Dockerfile.dev
+  read_only: false
+  working_dir: /app
+  volumes:
+    - ../:/app
+
+services:
+  migrate:
+    <<: *backend-dev
+    tmpfs: []
+
+  platform:
+    <<: *backend-dev
+    command:
+      - uvicorn
+      - api.app:app
+      - --host=0.0.0.0
+      - --port=8000
+      - --reload
+    volumes:
+      - ../:/app
+
+  identity:
+    <<: *backend-dev
+    command: ["uvicorn", "identity_api.app:app", "--host=0.0.0.0", "--port=8000", "--reload"]
+
+  cameras:
+    <<: *backend-dev
+    command: ["uvicorn", "cameras.api.app:app", "--host=0.0.0.0", "--port=8000", "--reload"]
+
+  zones:
+    <<: *backend-dev
+    command: ["uvicorn", "zones.api.app:app", "--host=0.0.0.0", "--port=8000", "--reload"]
+
+  processing:
+    <<: *backend-dev
+    command: ["uvicorn", "processing.api.app:app", "--host=0.0.0.0", "--port=8000", "--reload"]
+
+  runtime:
+    <<: *backend-dev
+    command: ["uvicorn", "--factory", "runtime.api.factory:create_runtime_app", "--host=0.0.0.0", "--port=8000", "--reload"]
+
+  frontend:
+    image: rip-frontend-dev:${IMAGE_TAG:-dev}
+    build:
+      context: ../frontend
+      dockerfile: ../deployment/docker/frontend/Dockerfile.dev
+    read_only: false
+    ports:
+      - "5173:5173"
+    environment:
+      VITE_IDENTITY_URL: http://localhost:8080/api/identity
+      VITE_PLATFORM_URL: http://localhost:8080/api/platform
+      VITE_CAMERAS_URL: http://localhost:8080/api/cameras
+      VITE_ZONES_URL: http://localhost:8080/api/zones
+      VITE_PROCESSING_URL: http://localhost:8080/api/processing
+      VITE_RUNTIME_URL: http://localhost:8080/api/runtime
+    volumes:
+      - ../frontend:/app
+      - /app/node_modules          # keep container's installed deps
+    command: ["npm", "run", "dev", "--", "--host", "0.0.0.0", "--port", "5173"]
+
+  # The static frontend upstream is replaced by the Vite dev server above; the
+  # nginx edge still routes /api/* so a single origin works for API calls.
+  nginx:
+    depends_on:
+      - platform
+      - identity
+      - cameras
+      - zones
+      - processing
+      - runtime

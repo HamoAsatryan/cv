@@ -16,6 +16,7 @@ import logging
 import os
 
 from config import Config, load_config
+from local_event_bus import LocalEventBus
 from process_entrance import process_entrance
 from process_indoor import process_indoor
 from utils import get_logger
@@ -86,13 +87,16 @@ def main() -> None:
     entrance_events = None
     indoor_results = None
 
+    # Single shared EventBus injected into both pipelines.
+    event_bus = LocalEventBus()
+
     if args.stage in ("all", "entrance"):
         logger.info("Step — entrance camera...")
-        entrance_events = process_entrance(cfg, logger)
+        entrance_events = process_entrance(cfg, logger, event_bus)
 
     if args.stage in ("all", "indoor"):
         logger.info("Step — indoor camera...")
-        indoor_results = process_indoor(cfg, logger)
+        indoor_results = process_indoor(cfg, logger, event_bus)
 
     print_report(cfg, entrance_events, indoor_results)
 

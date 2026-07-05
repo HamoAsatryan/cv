@@ -1,0 +1,340 @@
+# =============================================================================
+# Retail Intelligence Platform - production compose (base).
+#
+#   cd deployment
+#   cp .env.production.example .env      # then edit secrets
+#   docker compose up -d --build
+#
+# Overlays:
+#   -f docker-compose.dev.yml         local dev (hot reload, bind mounts)
+#   -f docker-compose.monitoring.yml  Prometheus/Grafana/Loki/exporters
+#
+# Topology: one nginx edge (single public origin) -> frontend SPA + six backend
+# APIs. PostgreSQL and Redis are internal only (never published to the host).
+# =============================================================================
+
+name: rip
+
+# ---- reusable fragments -----------------------------------------------------
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"      # rotate at 10 MB
+    max-file: "5"        # keep 5 files per container
+
+x-backend-env: &backend-env
+  env_file:
+    - .env
+  environment:
+    HEALTHCHECK_URL: "http://127.0.0.1:8000/openapi.json"
+
+x-backend-common: &backend-common
+  restart: unless-stopped
+  networks: [rip]
+  logging: *default-logging
+  security_opt:
+    - "no-new-privileges:true"
+  cap_drop:
+    - ALL
+  read_only: true
+  labels:
+    logging: "promtail"
+  depends_on:
+    postgres:
+      condition: service_healthy
+    migrate:
+      condition: service_completed_successfully
+
+x-backend-healthcheck: &backend-healthcheck
+  interval: 30s
+  timeout: 5s
+  retries: 5
+  start_period: 45s
+
+services:
+  # ==========================================================================
+  # Data stores
+  # ==========================================================================
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    networks: [rip]
+    logging: *default-logging
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      # Data dir under a subpath so the volume root can hold lost+found etc.
+      PGDATA: /var/lib/postgresql/data/pgdata
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    networks: [rip]
+    logging: *default-logging
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+    command:
+      - redis-server
+      - --requirepass
+      - ${REDIS_PASSWORD}
+      - --appendonly
+      - "yes"
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a $${REDIS_PASSWORD} ping | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  # ==========================================================================
+  # One-shot schema migration (Alembic) - gates all backend services
+  # ==========================================================================
+  migrate:
+    image: rip-backend-web:${IMAGE_TAG:-latest}
+    build:
+      context: ..
+      dockerfile: deployment/docker/backend/Dockerfile
+    command: ["alembic", "upgrade", "head"]
+    working_dir: /app
+    env_file: [.env]
+    networks: [rip]
+    logging: *default-logging
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: ["ALL"]
+    read_only: true
+    tmpfs: ["/tmp"]
+    restart: "no"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # ==========================================================================
+  # Backend APIs (web image: platform, identity, cameras, zones)
+  # ==========================================================================
+  platform:
+    <<: [*backend-common, *backend-env]
+    image: rip-backend-web:${IMAGE_TAG:-latest}
+    build:
+      context: ..
+      dockerfile: deployment/docker/backend/Dockerfile
+    working_dir: /data          # SQLite event store (events.db) lands here
+    command:
+      - uvicorn
+      - api.app:app
+      - --host=0.0.0.0
+      - --port=8000
+      - --proxy-headers
+      - --forwarded-allow-ips=*
+      - --log-config=/app/deployment/logging/uvicorn-logging.json
+    environment:
+      HEALTHCHECK_URL: "http://127.0.0.1:8000/live"
+    volumes:
+      - platform_data:/data
+    tmpfs: ["/tmp"]
+    healthcheck:
+      <<: *backend-healthcheck
+      test: ["CMD", "python", "/app/deployment/docker/backend/healthcheck.py", "http://127.0.0.1:8000/live"]
+
+  identity:
+    <<: [*backend-common, *backend-env]
+    image: rip-backend-web:${IMAGE_TAG:-latest}
+    working_dir: /app
+    command:
+      - uvicorn
+      - identity_api.app:app
+      - --host=0.0.0.0
+      - --port=8000
+      - --proxy-headers
+      - --forwarded-allow-ips=*
+      - --log-config=/app/deployment/logging/uvicorn-logging.json
+    tmpfs: ["/tmp", "/data"]
+    healthcheck:
+      <<: *backend-healthcheck
+      test: ["CMD", "python", "/app/deployment/docker/backend/healthcheck.py"]
+
+  cameras:
+    <<: [*backend-common, *backend-env]
+    image: rip-backend-web:${IMAGE_TAG:-latest}
+    working_dir: /app
+    command:
+      - uvicorn
+      - cameras.api.app:app
+      - --host=0.0.0.0
+      - --port=8000
+      - --proxy-headers
+      - --forwarded-allow-ips=*
+      - --log-config=/app/deployment/logging/uvicorn-logging.json
+    tmpfs: ["/tmp", "/data"]
+    healthcheck:
+      <<: *backend-healthcheck
+      test: ["CMD", "python", "/app/deployment/docker/backend/healthcheck.py"]
+
+  zones:
+    <<: [*backend-common, *backend-env]
+    image: rip-backend-web:${IMAGE_TAG:-latest}
+    working_dir: /app
+    command:
+      - uvicorn
+      - zones.api.app:app
+      - --host=0.0.0.0
+      - --port=8000
+      - --proxy-headers
+      - --forwarded-allow-ips=*
+      - --log-config=/app/deployment/logging/uvicorn-logging.json
+    tmpfs: ["/tmp", "/data"]
+    healthcheck:
+      <<: *backend-healthcheck
+      test: ["CMD", "python", "/app/deployment/docker/backend/healthcheck.py"]
+
+  # ==========================================================================
+  # Backend APIs (full/CV image: processing, runtime)
+  # ==========================================================================
+  processing:
+    <<: [*backend-common, *backend-env]
+    image: rip-backend-full:${IMAGE_TAG:-latest}
+    build:
+      context: ..
+      dockerfile: deployment/docker/backend/Dockerfile.full
+    working_dir: /data
+    command:
+      - uvicorn
+      - processing.api.app:app
+      - --host=0.0.0.0
+      - --port=8000
+      - --proxy-headers
+      - --forwarded-allow-ips=*
+      - --log-config=/app/deployment/logging/uvicorn-logging.json
+    volumes:
+      - processing_data:/data
+    tmpfs: ["/tmp"]
+    healthcheck:
+      <<: *backend-healthcheck
+      start_period: 90s
+      test: ["CMD", "python", "/app/deployment/docker/backend/healthcheck.py"]
+
+  runtime:
+    <<: [*backend-common, *backend-env]
+    image: rip-backend-full:${IMAGE_TAG:-latest}
+    working_dir: /data
+    command:
+      - uvicorn
+      - --factory
+      - runtime.api.factory:create_runtime_app
+      - --host=0.0.0.0
+      - --port=8000
+      - --proxy-headers
+      - --forwarded-allow-ips=*
+      - --log-config=/app/deployment/logging/uvicorn-logging.json
+    volumes:
+      - runtime_data:/data
+    tmpfs: ["/tmp"]
+    healthcheck:
+      <<: *backend-healthcheck
+      start_period: 90s
+      test: ["CMD", "python", "/app/deployment/docker/backend/healthcheck.py"]
+
+  # ==========================================================================
+  # Frontend SPA (static, served by unprivileged nginx on :8080)
+  # ==========================================================================
+  frontend:
+    image: rip-frontend:${IMAGE_TAG:-latest}
+    build:
+      context: ../frontend
+      dockerfile: ../deployment/docker/frontend/Dockerfile
+      args:
+        VITE_IDENTITY_URL: ${PUBLIC_URL}/api/identity
+        VITE_PLATFORM_URL: ${PUBLIC_URL}/api/platform
+        VITE_CAMERAS_URL: ${PUBLIC_URL}/api/cameras
+        VITE_ZONES_URL: ${PUBLIC_URL}/api/zones
+        VITE_PROCESSING_URL: ${PUBLIC_URL}/api/processing
+        VITE_RUNTIME_URL: ${PUBLIC_URL}/api/runtime
+    restart: unless-stopped
+    networks: [rip]
+    logging: *default-logging
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: ["ALL"]
+    read_only: true
+    tmpfs: ["/tmp", "/var/cache/nginx"]
+    labels:
+      logging: "promtail"
+
+  # ==========================================================================
+  # nginx edge - single public origin (reverse proxy, gzip, cache, headers)
+  # ==========================================================================
+  nginx:
+    image: rip-nginx:${IMAGE_TAG:-latest}
+    build:
+      context: nginx
+      dockerfile: ../docker/nginx/Dockerfile
+    restart: unless-stopped
+    networks: [rip]
+    logging: *default-logging
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: ["ALL"]
+    read_only: true
+    tmpfs: ["/tmp", "/var/cache/nginx"]
+    labels:
+      logging: "promtail"
+    ports:
+      - "${NGINX_HTTP_PORT:-8080}:8080"
+      - "${NGINX_HTTPS_PORT:-8443}:8443"
+    volumes:
+      - ./nginx/certs:/etc/nginx/certs:ro
+    depends_on:
+      - frontend
+      - platform
+      - identity
+      - cameras
+      - zones
+      - processing
+      - runtime
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/healthz || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+  # ==========================================================================
+  # Automated PostgreSQL backups (scheduled pg_dump + retention)
+  # ==========================================================================
+  backup:
+    image: rip-backup:${IMAGE_TAG:-latest}
+    build:
+      context: backup
+      dockerfile: ../docker/backup/Dockerfile
+    restart: unless-stopped
+    networks: [rip]
+    logging: *default-logging
+    security_opt: ["no-new-privileges:true"]
+    env_file: [.env]
+    volumes:
+      - backups:/backups
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+networks:
+  rip:
+    driver: bridge
+
+volumes:
+  pgdata:
+  redisdata:
+  backups:
+  platform_data:
+  processing_data:
+  runtime_data:

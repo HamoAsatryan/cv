@@ -1,0 +1,11 @@
+# Local environment + secrets - never commit
+.env
+*.env
+!*.env.example
+
+# TLS material
+nginx/certs/*
+!nginx/certs/.gitkeep
+
+# Local backup artifacts (if a host bind mount is used)
+backups/

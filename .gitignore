@@ -12,9 +12,18 @@ env/
 # Data & generated artifacts
 videos/
 output/
+*.db
+*.db-shm
+*.db-wal
+
+# Tool caches
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
 
 # IDE / OS
 .idea/
 .vscode/
 .DS_Store
 Thumbs.db
+.aider*
