@@ -32,6 +32,7 @@ import { cn } from "@/lib/utils";
 import { zoneTypeColors, zoneTypeLabels } from "@/lib/labels";
 import { useActiveProject } from "@/features/projects/useActiveProject";
 import { useCameras } from "@/features/cameras/queries";
+import { fetchCameraSnapshotUrl } from "@/features/cameras/camerasApi";
 import {
   useCloneZone,
   useCreateZone,
@@ -122,6 +123,25 @@ function ZoneEditorWorkspace({ cameraId }: { cameraId: string }) {
   const cloneZone = useCloneZone(cameraId);
 
   const zones = useMemo(() => zonesQuery.data ?? [], [zonesQuery.data]);
+
+  const [frameUrl, setFrameUrl] = useState<string | null>(null);
+  useEffect(() => {
+    let objectUrl: string | null = null;
+    const controller = new AbortController();
+    setFrameUrl(null);
+    fetchCameraSnapshotUrl(cameraId, controller.signal)
+      .then((url) => {
+        objectUrl = url;
+        setFrameUrl(url);
+      })
+      .catch(() => {
+        /* no snapshot available (e.g. source unreadable) — fall back to grid */
+      });
+    return () => {
+      controller.abort();
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [cameraId]);
 
   const [mode, setMode] = useState<EditorMode>("view");
   const [snap, setSnap] = useState(true);
@@ -225,6 +245,7 @@ function ZoneEditorWorkspace({ cameraId }: { cameraId: string }) {
                 mode={mode}
                 color={editingColor}
                 snap={snap}
+                backgroundUrl={frameUrl}
               />
               <p className="mt-2 text-xs text-muted-foreground">
                 {mode === "draw"

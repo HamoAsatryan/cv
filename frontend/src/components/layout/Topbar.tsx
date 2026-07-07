@@ -96,7 +96,7 @@ export function Topbar() {
       </div>
 
       <Dialog open={mobileNavOpen} onOpenChange={setMobileNavOpen}>
-        <DialogContent className="left-0 top-0 h-full max-w-64 translate-x-0 translate-y-0 rounded-none border-r p-0 sm:rounded-none">
+        <DialogContent className="left-0 top-0 flex h-full max-w-64 translate-x-0 translate-y-0 flex-col overflow-hidden rounded-none border-r p-0 sm:rounded-none">
           <DialogHeader className="sr-only">
             <DialogTitle>Navigation</DialogTitle>
           </DialogHeader>

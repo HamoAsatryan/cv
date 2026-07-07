@@ -11,6 +11,9 @@ composable pipeline stage:
   :func:`~processing.cv.geometry.side_of_line`) yields an
   :class:`~event_types.EntryEvent` or :class:`~event_types.ExitEvent`, debounced
   by a per-track cooldown (mirrors ``process_entrance``).
+* **Entry zone** — alternatively, a track whose foot first steps into the
+  configured entry polygon yields one :class:`~event_types.EntryEvent`; this lets
+  the visual zone editor drive visitor counting with a polygon instead of a line.
 * **Purchase** — a track that dwells *consecutively* in the cashier zone for
   ``min_seconds`` yields exactly one :class:`~event_types.PurchaseEvent`
   (mirrors ``process_indoor``).
@@ -53,6 +56,8 @@ class _TrackState:
     cashier_frames: int = 0
     purchased: bool = False
     last_seen_frame: int = 0
+    inside_entry: bool = False
+    last_entry_time: float = -1.0e9
 
 
 class CVEventBuilder(EventBuilder):
@@ -94,6 +99,10 @@ class CVEventBuilder(EventBuilder):
             crossing = self._line_event(track, state, frame_index, time_sec)
             if crossing is not None:
                 events.append(crossing)
+
+            entry = self._entry_zone_event(track, state, frame_index, time_sec)
+            if entry is not None:
+                events.append(entry)
 
             purchase = self._purchase_event(track, state, frame_index, time_sec)
             if purchase is not None:
@@ -147,6 +156,37 @@ class CVEventBuilder(EventBuilder):
         if entry_direction in _POSITIVE_ENTRY:
             return current_side > 0.0
         return current_side < 0.0
+
+    # ── Entry zone (polygon step-in) ──────────────────────────────────────
+    def _entry_zone_event(
+        self, track: Track, state: _TrackState, frame_index: int, time_sec: float
+    ) -> Event | None:
+        zone = self._config.entry_zone
+        if zone is None:
+            return None
+
+        foot = box_foot(track.box.x, track.box.y, track.box.width, track.box.height)
+        inside = point_in_polygon(foot, zone.polygon)
+        was_inside = state.inside_entry
+        state.inside_entry = inside
+
+        # Count only the outside → inside transition, debounced per track.
+        if not inside or was_inside:
+            return None
+        if time_sec - state.last_entry_time < zone.cooldown_seconds:
+            return None
+
+        state.last_entry_time = time_sec
+        payload = {
+            "track_id": track.track_id,
+            "frame": frame_index,
+            "time_sec": round(time_sec, 3),
+        }
+        return EntryEvent(
+            source=self._source,
+            payload=payload,
+            metadata=self._metadata(track, foot),
+        )
 
     # ── Purchase (consecutive cashier dwell) ──────────────────────────────
     def _purchase_event(

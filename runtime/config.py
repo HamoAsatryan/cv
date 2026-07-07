@@ -22,6 +22,7 @@ from dataclasses import dataclass, field
 
 from composition import PlatformConfig
 from identity.config import IdentityConfig
+from notifications.config import NotificationConfig
 
 #: Default cadence (seconds) of the health-supervision monitor loop.
 DEFAULT_HEALTH_INTERVAL_SECONDS: float = 5.0
@@ -57,6 +58,13 @@ class RuntimeConfig:
             otherwise. ``True`` forces the real CV pipeline; ``False`` forces the
             placeholder. Ignored when the runtime adopts an externally-built
             processing container (that container already chose its pipeline).
+        notifications: The Notification & Automation Platform's configuration.
+            When present (the default is an all-defaults
+            :class:`~notifications.config.NotificationConfig`), the runtime wires
+            an event-driven :class:`~notifications.engine.NotificationEngine`
+            onto the shared bus and manages its lifecycle with the platform.
+            Set to ``None`` to run the platform with no notification engine (the
+            higher-level platform events are still published onto the bus).
 
     Raises:
         ValueError: ``health_interval_seconds`` is not positive.
@@ -70,6 +78,9 @@ class RuntimeConfig:
     health_interval_seconds: float = DEFAULT_HEALTH_INTERVAL_SECONDS
     create_schema: bool = True
     use_cv_pipeline: bool | None = None
+    notifications: NotificationConfig | None = field(
+        default_factory=NotificationConfig
+    )
 
     def __post_init__(self) -> None:
         if self.health_interval_seconds <= 0:

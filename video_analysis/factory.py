@@ -23,6 +23,7 @@ from pathlib import Path
 
 from sqlalchemy.orm import Session
 
+from event_bus import EventBus
 from identity.ports.clock import Clock
 from processing.ports import ProcessingEngine
 
@@ -67,8 +68,16 @@ def build_video_analysis_service(
     gateway: AnalysisGateway,
     clock: Clock,
     config: VideoAnalysisConfig,
+    bus: EventBus | None = None,
 ) -> VideoAnalysisService:
-    """Build a :class:`VideoAnalysisService` bound to ``session`` and the shared deps."""
+    """
+    Build a :class:`VideoAnalysisService` bound to ``session`` and the shared deps.
+
+    When ``bus`` is supplied (the same shared bus the processing engine publishes
+    onto), a successful analysis publishes a
+    :class:`~platform_events.VideoAnalysisCompleted` event the notification
+    platform reacts to.
+    """
     return VideoAnalysisService(
         videos=SqlUploadedVideoRepository(session),
         store=store,
@@ -77,4 +86,5 @@ def build_video_analysis_service(
         gateway=gateway,
         clock=clock,
         config=config,
+        bus=bus,
     )

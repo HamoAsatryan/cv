@@ -135,6 +135,7 @@ class VideoAnalysisContainer:
             gateway=gateway,
             clock=self._processing.identity.clock,
             config=self._config,
+            bus=self._processing.event_bus,
         )
 
 

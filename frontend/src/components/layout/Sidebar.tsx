@@ -15,7 +15,7 @@ export function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
           <p className="text-xs text-muted-foreground">Platform Console</p>
         </div>
       </div>
-      <nav className="flex-1 space-y-6 overflow-y-auto px-3 pb-4">
+      <nav className="min-h-0 flex-1 space-y-6 overflow-y-auto px-3 pb-4">
         {NAV_GROUPS.map((group) => (
           <div key={group.label}>
             <p className="px-3 pb-2 text-xs font-medium uppercase tracking-wider text-muted-foreground">

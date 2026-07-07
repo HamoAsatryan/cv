@@ -27,6 +27,7 @@ The service owns *no* computation. It:
 
 from __future__ import annotations
 
+import logging
 from datetime import datetime
 from pathlib import PurePosixPath, PureWindowsPath
 from uuid import UUID, uuid4
@@ -39,7 +40,9 @@ from cameras.domain import (
     CameraType,
     Resolution,
 )
+from event_bus import EventBus
 from identity.ports.clock import Clock
+from platform_events import VideoAnalysisCompleted
 from processing.domain import ProcessingJob, ProcessingState
 from processing.ports import ProcessingEngine
 
@@ -65,6 +68,9 @@ from video_analysis.ports import (
 )
 
 
+logger = logging.getLogger(__name__)
+
+
 def _extension_of(filename: str) -> str:
     """Return the lower-case extension (incl. dot) of ``filename`` cross-platform."""
     # Handle both separators so a client-supplied Windows path is parsed safely.
@@ -87,6 +93,7 @@ class VideoAnalysisService:
         gateway: AnalysisGateway,
         clock: Clock,
         config: VideoAnalysisConfig,
+        bus: EventBus | None = None,
     ) -> None:
         self._videos = videos
         self._store = store
@@ -95,6 +102,7 @@ class VideoAnalysisService:
         self._gateway = gateway
         self._clock = clock
         self._config = config
+        self._bus = bus
 
     # ── Upload / listing / retrieval ─────────────────────────────────────
     def upload(
@@ -262,6 +270,7 @@ class VideoAnalysisService:
                 )
                 self._videos.update(video)
                 self._engine.stop(video.job_id)
+                self._publish_completed(video)
                 return self._resting_status(video)
             if session.state is ProcessingState.ERROR:
                 video = video.mark_failed(
@@ -296,6 +305,33 @@ class VideoAnalysisService:
             events_published=video.events_published,
             progress=video.progress,
         )
+
+    def _publish_completed(self, video: UploadedVideo) -> None:
+        """
+        Announce a successfully-finished analysis on the shared bus (best-effort).
+
+        Emits a :class:`~platform_events.VideoAnalysisCompleted` carrying only
+        primitive fields, so the notification platform reacts off the bus with no
+        polling. Publication never changes the analysis behaviour: a missing bus
+        is skipped and the bus isolates subscriber failures.
+        """
+        bus = self._bus
+        if bus is None:
+            return
+        try:
+            bus.publish(
+                VideoAnalysisCompleted(
+                    video_id=str(video.video_id),
+                    project_id=str(video.project_id),
+                    original_filename=video.original_filename,
+                    status=video.status.value,
+                    frames_processed=video.frames_processed,
+                    events_published=video.events_published,
+                    source="video_analysis",
+                )
+            )
+        except Exception:  # noqa: BLE001 - publication must not break analysis
+            logger.exception("failed to publish video-analysis-completed event")
 
     @staticmethod
     def _progress_of(video: UploadedVideo, live_frames: int) -> float:
