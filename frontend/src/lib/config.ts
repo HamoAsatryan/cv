@@ -23,6 +23,8 @@ export const API = {
   processing: url(import.meta.env.VITE_PROCESSING_URL, "http://localhost:8003"),
   /** Runtime: /runtime */
   runtime: url(import.meta.env.VITE_RUNTIME_URL, "http://localhost:8004"),
+  /** Video Analysis: /videos */
+  videos: url(import.meta.env.VITE_VIDEO_URL, "http://localhost:8005"),
 } as const;
 
 export type ApiService = keyof typeof API;

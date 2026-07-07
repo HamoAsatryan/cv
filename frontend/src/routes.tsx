@@ -9,6 +9,7 @@ import { BusinessRulesPage } from "@/pages/BusinessRulesPage";
 import { CamerasPage } from "@/pages/CamerasPage";
 import { ZonesPage } from "@/pages/ZonesPage";
 import { ProcessingPage } from "@/pages/ProcessingPage";
+import { VideosPage } from "@/pages/VideosPage";
 import { OrganizationsPage } from "@/pages/OrganizationsPage";
 import { ProjectsPage } from "@/pages/ProjectsPage";
 import { RuntimePage } from "@/pages/RuntimePage";
@@ -30,6 +31,7 @@ export function AppRoutes() {
           <Route path="zones" element={<ZonesPage />} />
           <Route path="zones/:cameraId" element={<ZonesPage />} />
           <Route path="processing" element={<ProcessingPage />} />
+          <Route path="videos" element={<VideosPage />} />
           <Route path="organizations" element={<OrganizationsPage />} />
           <Route path="projects" element={<ProjectsPage />} />
           <Route path="runtime" element={<RuntimePage />} />

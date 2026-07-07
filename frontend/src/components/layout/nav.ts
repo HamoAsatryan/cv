@@ -4,6 +4,7 @@ import {
   Camera,
   Cctv,
   Cpu,
+  Film,
   HeartPulse,
   LayoutDashboard,
   Lightbulb,
@@ -43,6 +44,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { label: "Cameras", to: "/cameras", icon: Camera },
       { label: "Zones", to: "/zones", icon: Map },
       { label: "Processing", to: "/processing", icon: Cpu },
+      { label: "Video Analysis", to: "/videos", icon: Film },
     ],
   },
   {
