@@ -471,3 +471,63 @@ export interface RuntimeStatus {
   jobs_running: number;
   health: HealthReport;
 }
+
+// ── Video Analysis ────────────────────────────────────────────────────────────
+export type VideoStatus = "uploaded" | "processing" | "completed" | "failed" | "cancelled";
+
+export interface VideoMetadata {
+  duration_seconds: number;
+  fps: number;
+  width: number;
+  height: number;
+  frame_count: number;
+  resolution: string;
+}
+
+export interface UploadedVideoResponse {
+  id: string;
+  project_id: string;
+  camera_id: string;
+  job_id: string;
+  original_filename: string;
+  stored_filename: string;
+  metadata: VideoMetadata;
+  status: VideoStatus;
+  progress: number;
+  frames_processed: number;
+  events_published: number;
+  event_source: string;
+  last_error: string | null;
+  created_at: string;
+  updated_at: string;
+  started_at: string | null;
+  completed_at: string | null;
+}
+
+export interface VideoAnalysisStatusResponse {
+  video: UploadedVideoResponse;
+  is_live: boolean;
+  frames_processed: number;
+  events_published: number;
+  progress: number;
+}
+
+export interface RuntimeStatistics {
+  status: VideoStatus;
+  progress: number;
+  frames_processed: number;
+  events_published: number;
+  frame_count: number;
+  duration_seconds: number;
+  fps: number;
+  started_at: string | null;
+  completed_at: string | null;
+}
+
+export interface VideoAnalysisReportResponse {
+  video: UploadedVideoResponse;
+  runtime: RuntimeStatistics;
+  dashboard: DashboardSnapshot | null;
+  business: RuleEvaluation | null;
+  recommendations: RecommendationReport | null;
+}

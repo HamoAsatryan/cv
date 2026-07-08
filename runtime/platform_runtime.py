@@ -30,10 +30,11 @@ from __future__ import annotations
 import logging
 import threading
 from types import TracebackType
-from typing import Optional, TypeVar
+from typing import TYPE_CHECKING, Optional, TypeVar
 
 from composition import RetailIntelligencePlatform
 from event_bus import EventBus
+from platform_events import PlatformStarted, PlatformStopped
 from processing.api.container import ProcessingContainer
 
 from runtime.config import RuntimeConfig
@@ -46,6 +47,13 @@ from runtime.supervisors import (
     ProcessingSupervisor,
 )
 from runtime.supervisors.health import OnCheckCallback
+
+if TYPE_CHECKING:
+    # Typing-only: the engine is built and owned by the manager (imported there
+    # lazily), and this module only drives its lifecycle. Importing it at load
+    # time would be circular (the engine's translation imports ``runtime``).
+    from notifications.dispatcher import DispatchRunner
+    from notifications.engine import NotificationEngine
 
 logger = logging.getLogger(__name__)
 
@@ -75,6 +83,11 @@ class PlatformRuntime:
             is how the REST control plane keeps the identity/auth database alive
             while the live platform is toggled. ``None`` (the default) makes the
             runtime build and own its own container per :meth:`start`.
+        notification_runner: The dispatch runner for the notification engine.
+            ``None`` (the default) uses a background worker; tests inject an
+            :class:`~notifications.dispatcher.InlineDispatchRunner` for
+            deterministic delivery. Ignored when ``config.notifications`` is
+            ``None``.
     """
 
     def __init__(
@@ -83,15 +96,18 @@ class PlatformRuntime:
         *,
         event_bus: Optional[EventBus] = None,
         processing_container: Optional[ProcessingContainer] = None,
+        notification_runner: Optional[DispatchRunner] = None,
     ) -> None:
         self._config = config if config is not None else RuntimeConfig()
         self._external_bus = event_bus
         self._external_processing = processing_container
+        self._notification_runner = notification_runner
 
         self._manager: Optional[RuntimeManager] = None
         self._cameras: Optional[CameraSupervisor] = None
         self._processing: Optional[ProcessingSupervisor] = None
         self._health: Optional[HealthSupervisor] = None
+        self._notifications: Optional[NotificationEngine] = None
 
         self._lock = threading.RLock()
         self._started = False
@@ -133,9 +149,18 @@ class PlatformRuntime:
                 self._config,
                 event_bus=self._external_bus,
                 processing_container=self._external_processing,
+                notification_runner=self._notification_runner,
             )
             try:
                 manager.start()
+
+                # Bring the notification engine up *before* the platform goes
+                # live, so it is subscribed to the bus in time to react to the
+                # startup health check and the ``PlatformStarted`` event below.
+                notifications = manager.notification_engine
+                if notifications is not None:
+                    notifications.start()
+
                 cameras = CameraSupervisor(manager.processing)
                 processing = ProcessingSupervisor(manager.processing)
 
@@ -152,6 +177,7 @@ class PlatformRuntime:
                     clock=manager.processing.identity.clock,
                     interval_seconds=self._config.health_interval_seconds,
                     on_check=on_check,
+                    bus=manager.event_bus,
                 )
 
                 if self._config.restore_cameras:
@@ -161,6 +187,10 @@ class PlatformRuntime:
 
                 health.check()  # verify health once before going live
                 health.start()  # begin continuous supervision + recovery
+
+                # The platform is fully live: announce it on the bus so the
+                # notification engine (and any other subscriber) reacts.
+                manager.event_bus.publish(PlatformStarted(source="runtime"))
             except BaseException:
                 manager.close()
                 raise
@@ -169,6 +199,7 @@ class PlatformRuntime:
             self._cameras = cameras
             self._processing = processing
             self._health = health
+            self._notifications = notifications
             self._started = True
             logger.info("platform runtime started")
             return self
@@ -211,6 +242,9 @@ class PlatformRuntime:
 
     def _teardown(self) -> None:
         """Tear down supervisors and subsystems in shutdown order."""
+        # Announce the shutdown on the bus *first*, while the notification engine
+        # is still subscribed, so the ``PlatformStopped`` event is delivered.
+        self._publish_stopped()
         health = self._health
         if health is not None:
             try:
@@ -223,13 +257,33 @@ class PlatformRuntime:
                 processing.stop_all()
             except Exception:  # noqa: BLE001 - teardown must not raise
                 logger.exception("error stopping processing pipelines")
+        # Stop the notification engine (unsubscribe + drain its runner) after the
+        # last event has been published, before the manager closes the bus /
+        # database it depends on.
+        notifications = self._notifications
+        if notifications is not None:
+            try:
+                notifications.stop()
+            except Exception:  # noqa: BLE001 - teardown must not raise
+                logger.exception("error stopping notification engine")
         manager = self._manager
         if manager is not None:
             manager.close()
         self._health = None
         self._processing = None
         self._cameras = None
+        self._notifications = None
         self._manager = None
+
+    def _publish_stopped(self) -> None:
+        """Publish ``PlatformStopped`` onto the shared bus (best-effort)."""
+        manager = self._manager
+        if manager is None:
+            return
+        try:
+            manager.event_bus.publish(PlatformStopped(source="runtime"))
+        except Exception:  # noqa: BLE001 - shutdown must not raise
+            logger.exception("error publishing platform-stopped event")
 
     def __enter__(self) -> "PlatformRuntime":
         return self.start()
@@ -314,6 +368,17 @@ class PlatformRuntime:
     def health_supervisor(self) -> HealthSupervisor:
         """The health supervisor."""
         return self._require("health supervisor", self._health)
+
+    @property
+    def notification_engine(self) -> NotificationEngine:
+        """
+        The live notification engine.
+
+        Raises:
+            RuntimeLifecycleError: The runtime is not running, or notifications
+                are disabled (``config.notifications is None``).
+        """
+        return self._require("notification engine", self._notifications)
 
     # ── Guards ────────────────────────────────────────────────────────────
     def _require_manager(self) -> RuntimeManager:

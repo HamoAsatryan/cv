@@ -11,6 +11,9 @@ env/
 
 # Data & generated artifacts
 videos/
+# ...but keep the frontend Video Analysis feature source tracked.
+!frontend/src/features/videos/
+!frontend/src/features/videos/**
 output/
 *.db
 *.db-shm

@@ -21,6 +21,8 @@ export interface ZoneCanvasProps {
   color?: string;
   snap?: boolean;
   gridStep?: number;
+  /** Optional camera-frame image drawn behind the grid/zones. */
+  backgroundUrl?: string | null;
 }
 
 interface ViewTransform {
@@ -38,6 +40,7 @@ export function ZoneCanvas({
   color = "#3b82f6",
   snap = true,
   gridStep = 0.02,
+  backgroundUrl = null,
 }: ZoneCanvasProps) {
   const svgRef = useRef<SVGSVGElement>(null);
   const gRef = useRef<SVGGElement>(null);
@@ -193,8 +196,21 @@ export function ZoneCanvas({
         aria-label="Zone polygon editor"
       >
         <g ref={gRef} transform={`translate(${view.tx} ${view.ty}) scale(${view.scale})`}>
+          {/* Camera frame background (stretched to fill the viewbox so that
+              normalized 0..1 coordinates map linearly to the frame). */}
+          {backgroundUrl && (
+            <image
+              href={backgroundUrl}
+              x={0}
+              y={0}
+              width={VB_W}
+              height={VB_H}
+              preserveAspectRatio="none"
+            />
+          )}
+
           {/* Reference grid */}
-          <g opacity={0.5}>
+          <g opacity={backgroundUrl ? 0.25 : 0.5}>
             {Array.from({ length: 11 }).map((_, i) => (
               <line key={`v${i}`} x1={(i / 10) * VB_W} y1={0} x2={(i / 10) * VB_W} y2={VB_H} stroke="var(--border)" strokeWidth={0.5} />
             ))}

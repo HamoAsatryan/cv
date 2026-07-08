@@ -3,6 +3,7 @@ import type {
   ProcessingState,
   ProfileName,
   Role,
+  VideoStatus,
   ZoneType,
 } from "@/types/api";
 
@@ -37,6 +38,14 @@ export const processingStateLabels: Record<ProcessingState, string> = {
   stopped: "Stopped",
   completed: "Completed",
   error: "Error",
+};
+
+export const videoStatusLabels: Record<VideoStatus, string> = {
+  uploaded: "Uploaded",
+  processing: "Processing",
+  completed: "Completed",
+  failed: "Failed",
+  cancelled: "Cancelled",
 };
 
 export const roleLabels: Record<Role, string> = {

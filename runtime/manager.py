@@ -31,7 +31,7 @@ from __future__ import annotations
 
 import logging
 import threading
-from typing import Optional, TypeVar
+from typing import TYPE_CHECKING, Optional, TypeVar
 
 from composition import RetailIntelligencePlatform, build_platform
 from event_bus import EventBus
@@ -40,6 +40,14 @@ from processing.api.container import ProcessingContainer, build_processing_conta
 
 from runtime.config import RuntimeConfig
 from runtime.errors import RuntimeLifecycleError, RuntimeStartupError
+
+if TYPE_CHECKING:
+    # Imported for typing only. The concrete engine is built lazily in ``start``
+    # (via ``runtime.notifications``) to avoid an import cycle: the notification
+    # engine's translation layer imports ``runtime.models``, so importing the
+    # notification engine at this module's load time would be circular.
+    from notifications.dispatcher import DispatchRunner
+    from notifications.engine import NotificationEngine
 
 logger = logging.getLogger(__name__)
 
@@ -62,6 +70,12 @@ class RuntimeManager:
             identity/tenancy database survive across runtime restarts (the REST
             control plane relies on it). When ``None`` (the default) the manager
             builds and owns its own container.
+        notification_runner: The dispatch runner for the notification engine.
+            ``None`` (the default) lets the notification factory use a background
+            worker; tests inject an
+            :class:`~notifications.dispatcher.InlineDispatchRunner` for
+            deterministic, synchronous delivery. Ignored when
+            ``config.notifications`` is ``None`` (no engine is wired).
     """
 
     def __init__(
@@ -70,15 +84,18 @@ class RuntimeManager:
         *,
         event_bus: Optional[EventBus] = None,
         processing_container: Optional[ProcessingContainer] = None,
+        notification_runner: Optional[DispatchRunner] = None,
     ) -> None:
         self._config = config
         self._external_bus = event_bus
         self._external_processing = processing_container
         self._owns_processing = processing_container is None
+        self._notification_runner = notification_runner
 
         self._bus: Optional[EventBus] = None
         self._processing: Optional[ProcessingContainer] = None
         self._platform: Optional[RetailIntelligencePlatform] = None
+        self._notifications: Optional[NotificationEngine] = None
 
         self._lock = threading.Lock()
         self._started = False
@@ -133,6 +150,22 @@ class RuntimeManager:
                 self._platform = build_platform(
                     self._config.platform, event_bus=bus, start=True
                 )
+                # Notification engine (subscribes to the same bus when the
+                # runtime starts it). Built here so its lifecycle is owned by the
+                # runtime; it persists to the processing container's database.
+                # Imported lazily to avoid an import cycle at module load time.
+                if self._config.notifications is not None:
+                    from runtime.notifications import (
+                        build_runtime_notification_engine,
+                    )
+
+                    self._notifications = build_runtime_notification_engine(
+                        processing=self._processing,
+                        bus=bus,
+                        config=self._config.notifications,
+                        runner=self._notification_runner,
+                        create_schema=self._config.create_schema,
+                    )
             except BaseException as exc:
                 self._teardown()
                 self._bus = None
@@ -168,6 +201,16 @@ class RuntimeManager:
 
     def _teardown(self) -> None:
         """Close owned subsystems in reverse order; never raise mid-teardown."""
+        # Notification engine first: unsubscribe from the bus and stop its
+        # dispatch runner before the bus/database it depends on go away. This is
+        # idempotent — the runtime normally stops it before closing the manager,
+        # so this is a safety net that never leaks a subscriber or worker thread.
+        notifications = self._notifications
+        if notifications is not None:
+            try:
+                notifications.stop()
+            except Exception:  # noqa: BLE001 - teardown must not raise
+                logger.exception("error stopping notification engine")
         platform = self._platform
         if platform is not None:
             try:
@@ -182,6 +225,7 @@ class RuntimeManager:
                 logger.exception("error closing processing container")
         self._platform = None
         self._processing = None
+        self._notifications = None
 
     # ── Introspection / accessors ─────────────────────────────────────────
     @property
@@ -208,6 +252,15 @@ class RuntimeManager:
     def processing(self) -> ProcessingContainer:
         """The wired processing container (identity/tenancy/cameras/engine)."""
         return self._require("processing container", self._processing)
+
+    @property
+    def notification_engine(self) -> Optional[NotificationEngine]:
+        """
+        The wired notification engine, or ``None`` when notifications are
+        disabled (``config.notifications is None``). The runtime drives its
+        :meth:`~notifications.engine.NotificationEngine.start` / ``stop``.
+        """
+        return self._notifications
 
     # ── Guards ────────────────────────────────────────────────────────────
     def _require(self, name: str, value: Optional[_T]) -> _T:

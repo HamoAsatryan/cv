@@ -29,6 +29,7 @@ __all__ = [
     "DecoderConfig",
     "LineCrossingConfig",
     "CashierZoneConfig",
+    "EntryZoneConfig",
     "EventBuilderConfig",
     "CVPipelineConfig",
 ]
@@ -233,6 +234,32 @@ class CashierZoneConfig:
 
 
 @dataclass(frozen=True, slots=True)
+class EntryZoneConfig:
+    """
+    A polygon that counts an *entry* when a track first steps into it.
+
+    Unlike :class:`LineCrossingConfig` (a directed 2-point line), an entry zone is
+    an area drawn over a doorway/threshold: a track whose foot transitions from
+    outside to inside the polygon yields one :class:`~event_types.EntryEvent`
+    (debounced per track by ``cooldown_seconds``). It lets the visual zone editor
+    drive visitor counting with the same polygon primitive it already draws.
+
+    Attributes:
+        polygon: The zone as an ordered sequence of ``(x, y)`` vertices (>= 3).
+        cooldown_seconds: Minimum time between two counted entries for one track.
+    """
+
+    polygon: tuple[Point, ...]
+    cooldown_seconds: float = 2.0
+
+    def __post_init__(self) -> None:
+        if len(self.polygon) < 3:
+            raise ValueError("entry zone polygon needs at least 3 vertices")
+        if self.cooldown_seconds < 0:
+            raise ValueError("entry zone cooldown_seconds must not be negative")
+
+
+@dataclass(frozen=True, slots=True)
 class EventBuilderConfig:
     """
     Tuning for the CV event builder (tracks → entry/exit/purchase events).
@@ -244,6 +271,8 @@ class EventBuilderConfig:
     Attributes:
         fps: Frames per second, used to derive ``time_sec`` and dwell seconds.
         line: The optional entry/exit :class:`LineCrossingConfig`.
+        entry_zone: The optional :class:`EntryZoneConfig` (polygon-based entry
+            counting; complements or replaces the line for visitor counts).
         cashier_zone: The optional :class:`CashierZoneConfig`.
         track_timeout_frames: Drop per-track state after this many unseen frames
             (bounds memory on long-running streams).
@@ -251,6 +280,7 @@ class EventBuilderConfig:
 
     fps: int = 25
     line: LineCrossingConfig | None = None
+    entry_zone: EntryZoneConfig | None = None
     cashier_zone: CashierZoneConfig | None = None
     track_timeout_frames: int = 300
 

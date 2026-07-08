@@ -43,8 +43,10 @@ from typing import Optional, TypeVar
 from analytics import AnalyticsEngine, AnalyticsWindow, RealtimeAnalytics
 from business import RuleEngine, RuleEvaluation, build_rule_engine_from_analytics
 from dashboard import Dashboard, DashboardSnapshot, build_dashboard
+from event import Event
 from event_bus import EventBus
 from local_event_bus import LocalEventBus
+from platform_events import BusinessRuleEvaluated, RecommendationReported
 from recommendation import (
     RecommendationEngine,
     RecommendationReport,
@@ -328,16 +330,45 @@ class RetailIntelligencePlatform:
         evaluation: Optional[RuleEvaluation] = None
         if self._rule_engine is not None:
             evaluation = self._rule_engine.evaluate(window)
+            # Additive: announce the completed evaluation on the bus so the
+            # notification platform (and any other subscriber) can react to it.
+            self._publish_event(
+                BusinessRuleEvaluated(
+                    evaluation=evaluation, source="composition:analyze"
+                )
+            )
 
         report: Optional[RecommendationReport] = None
         if self._recommendation_engine is not None and evaluation is not None:
             report = self._recommendation_engine.recommend(
                 evaluation, snapshot=snapshot
             )
+            self._publish_event(
+                RecommendationReported(
+                    report=report, source="composition:analyze"
+                )
+            )
 
         return PlatformAnalysis(
             snapshot=snapshot, evaluation=evaluation, report=report
         )
+
+    def _publish_event(self, event: Event) -> None:
+        """
+        Publish a higher-level platform ``event`` onto the shared bus.
+
+        Best-effort and side-effect-free for the analysis itself: the bus
+        isolates subscriber failures, and a missing bus (before start) is simply
+        skipped, so announcing an event never changes what :meth:`analyze`
+        returns.
+        """
+        bus = self._bus
+        if bus is None:
+            return
+        try:
+            bus.publish(event)
+        except Exception:  # noqa: BLE001 - publication must not break analysis
+            logger.exception("failed to publish %s", event.event_type)
 
     # ── Introspection ─────────────────────────────────────────────────────
     @property

@@ -25,7 +25,13 @@ from collections.abc import Callable, Iterable, Sequence
 from datetime import datetime
 
 from composition import PlatformLifecycleError, RetailIntelligencePlatform
+from event_bus import EventBus
 from identity.ports.clock import Clock
+from platform_events import (
+    CameraHealthChanged,
+    ProcessingHealthChanged,
+    RuntimeHealthChecked,
+)
 from storage import HealthStatus
 
 from runtime.models import ComponentHealth, ComponentStatus, HealthReport
@@ -65,6 +71,13 @@ class HealthSupervisor:
         clock: The shared time source for report timestamps.
         interval_seconds: Seconds between monitor passes (positive).
         on_check: Callbacks invoked (in order) after each health pass.
+        bus: The shared event bus to publish health events onto. ``None`` (the
+            default) disables publication (health probing is unaffected). When
+            supplied, every pass publishes a
+            :class:`~platform_events.RuntimeHealthChecked`, and a camera- or
+            processing-component status *transition* publishes a
+            :class:`~platform_events.CameraHealthChanged` /
+            :class:`~platform_events.ProcessingHealthChanged`.
     """
 
     def __init__(
@@ -76,6 +89,7 @@ class HealthSupervisor:
         clock: Clock,
         interval_seconds: float,
         on_check: Sequence[OnCheckCallback] = (),
+        bus: EventBus | None = None,
     ) -> None:
         if interval_seconds <= 0:
             raise ValueError("interval_seconds must be positive")
@@ -85,11 +99,15 @@ class HealthSupervisor:
         self._clock = clock
         self._interval = interval_seconds
         self._on_check = tuple(on_check)
+        self._bus = bus
 
         self._lock = threading.Lock()
         self._latest: HealthReport | None = None
         self._thread: threading.Thread | None = None
         self._stop = threading.Event()
+        #: Last observed camera/processing component status (for transitions).
+        self._last_camera_status: ComponentStatus | None = None
+        self._last_processing_status: ComponentStatus | None = None
 
     # ── Monitoring lifecycle ──────────────────────────────────────────────
     def start(self) -> None:
@@ -137,7 +155,56 @@ class HealthSupervisor:
         report = HealthReport(checked_at=now, components=components)
         with self._lock:
             self._latest = report
+        self._publish(report)
         return report
+
+    # ── Event publication ─────────────────────────────────────────────────
+    def _publish(self, report: HealthReport) -> None:
+        """
+        Publish the health pass onto the bus (best-effort, never raises).
+
+        Every pass emits a :class:`RuntimeHealthChecked`; a change in the
+        camera or processing component's status since the last pass additionally
+        emits a :class:`CameraHealthChanged` / :class:`ProcessingHealthChanged`.
+        Notification handling is isolated by the bus, so a subscriber failure can
+        never break the supervision loop.
+        """
+        bus = self._bus
+        if bus is None:
+            return
+        try:
+            bus.publish(RuntimeHealthChecked(report=report, source="runtime:health"))
+        except Exception:  # noqa: BLE001 - supervision must not raise
+            logger.exception("failed to publish runtime-health event")
+
+        cameras = report.component("cameras")
+        if cameras is not None and cameras.status != self._last_camera_status:
+            self._last_camera_status = cameras.status
+            self._publish_component(
+                bus, CameraHealthChanged(component=cameras, source="runtime:health")
+            )
+
+        processing = report.component("processing")
+        if (
+            processing is not None
+            and processing.status != self._last_processing_status
+        ):
+            self._last_processing_status = processing.status
+            self._publish_component(
+                bus,
+                ProcessingHealthChanged(
+                    component=processing, source="runtime:health"
+                ),
+            )
+
+    @staticmethod
+    def _publish_component(
+        bus: EventBus, event: CameraHealthChanged | ProcessingHealthChanged
+    ) -> None:
+        try:
+            bus.publish(event)
+        except Exception:  # noqa: BLE001 - supervision must not raise
+            logger.exception("failed to publish component-health event")
 
     @property
     def latest(self) -> HealthReport | None:
